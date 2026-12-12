@@ -1,0 +1,10 @@
+{
+    "boot.loaded": {
+        "ja": "Nexcord Mobile {version} を読み込みました",
+        "en": "Loaded Nexcord Mobile {version}"
+    },
+    "boot.pluginFailed": {
+        "ja": "{count} 個のプラグインを開始できませんでした",
+        "en": "{count} plugins failed to start"
+    }
+}

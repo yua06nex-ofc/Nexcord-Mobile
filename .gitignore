@@ -1,0 +1,17 @@
+node_modules/
+dist/
+packages/
+.theos/
+.env
+*.log
+
+# Discord の IPA・バイナリと署名関係のファイルは絶対にコミットしない
+*.ipa
+*.app/
+*.dylib
+*.deb
+*.p12
+*.cer
+*.mobileprovision
+*.pem
+*.key

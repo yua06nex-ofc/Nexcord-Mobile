@@ -1,0 +1,18 @@
+{
+    "name": "nexcord-mobile",
+    "version": "0.0.1",
+    "private": true,
+    "description": "Nexcord の iOS 版（日本語ファーストの Discord クライアント Mod）",
+    "license": "GPL-3.0-or-later",
+    "author": "Nexus Inc. NEX (Developer @yjpwk)",
+    "type": "module",
+    "scripts": {
+        "build": "node scripts/build.mjs",
+        "typecheck": "tsc --noEmit",
+        "check:forbidden": "node scripts/checkForbidden.mjs"
+    },
+    "devDependencies": {
+        "esbuild": "^0.25.0",
+        "typescript": "^5.8.0"
+    }
+}

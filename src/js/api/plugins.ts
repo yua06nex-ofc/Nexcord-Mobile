@@ -1,0 +1,57 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Nexus Inc. NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { log } from "../logger";
+
+/**
+ * Windows 版の definePlugin に形をそろえたプラグイン定義。
+ * 設定定義とロジックを Windows 版から写しやすくするため。
+ * パッチは正規表現での書き換えではなく、モジュールを探して関数を差し替える方式で書く。
+ */
+export interface PluginDef {
+    name: string;
+    description: string;
+    /** 既定で有効にするか */
+    enabledByDefault?: boolean;
+    /** Discord の利用規約上リスクが高い機能。HighRisk タブで警告を出す */
+    highRisk?: boolean;
+    start?(): void;
+    stop?(): void;
+}
+
+export function definePlugin<T extends PluginDef>(def: T): T {
+    return def;
+}
+
+const running = new Set<string>();
+
+export function startPlugin(plugin: PluginDef) {
+    if (running.has(plugin.name)) return true;
+    try {
+        plugin.start?.();
+        running.add(plugin.name);
+        return true;
+    } catch (err) {
+        log("error", `プラグイン ${plugin.name} の開始に失敗しました`, err);
+        return false;
+    }
+}
+
+export function stopPlugin(plugin: PluginDef) {
+    if (!running.has(plugin.name)) return true;
+    try {
+        plugin.stop?.();
+        running.delete(plugin.name);
+        return true;
+    } catch (err) {
+        log("error", `プラグイン ${plugin.name} の停止に失敗しました`, err);
+        return false;
+    }
+}
+
+export function isRunning(name: string) {
+    return running.has(name);
+}

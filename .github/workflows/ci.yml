@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  js:
+    name: nexcord.js
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check:forbidden
+      - run: npm run typecheck
+      - run: npm run build -- --minify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexcord.js
+          path: dist/nexcord.js
+
+  tweak:
+    name: NexcordTweak
+    runs-on: macos-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - uses: actions/checkout@v4
+      - name: Theos を用意する
+        run: |
+          brew install ldid make dpkg xz
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+      - name: ビルド
+        working-directory: tweak
+        run: make package FINALPACKAGE=1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexcordTweak
+          path: |
+            tweak/packages/*.deb
+            tweak/.theos/obj/NexcordTweak.dylib
