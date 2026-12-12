@@ -40,8 +40,17 @@ void NXSetSafeModeNextLaunch(BOOL enabled);
 NSData *NXLoadBundle(NSString **source);
 /** キャッシュを消して、次回は取り直す */
 void NXClearBundleCache(void);
-/** Discord の JS より先に実行する短い JS（ネイティブ側の情報を渡す） */
-NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource);
+/** nexcord.js の前に実行する短い JS（ネイティブ側の情報を渡す） */
+NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, BOOL showDiagnostics);
+/** 次の起動で診断情報を表示させる */
+void NXRequestDiagnosticsNextLaunch(void);
+/** 今回の起動で診断情報を出すか。頼まれていたか、nexcord.js が入れ替わったとき YES */
+BOOL NXConsumeDiagnosticsRequest(NSData *bundle);
+
+// 今回の起動の状態（Status.m）。復旧メニューに出す
+void NXStatusSet(NSString *key, NSString *value);
+NSString *NXStatusGet(NSString *key);
+NSString *NXStatusSummary(void);
 
 // 復旧メニュー（Menu.m）
 void NXShowRecoveryMenu(void);

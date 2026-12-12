@@ -44,7 +44,7 @@ void NXShowRecoveryMenu(void) {
         UIViewController *top = TopViewController();
         if (!top || [top isKindOfClass:[UIAlertController class]]) return;
 
-        NSString *message = [NSString stringWithFormat:@"NexcordTweak %s\n調子が悪いときに使います。", NX_VERSION];
+        NSString *message = [NSString stringWithFormat:@"NexcordTweak %s\n%@\n調子が悪いときに使います。", NX_VERSION, NXStatusSummary()];
         UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"Nexcord 復旧メニュー"
                                                                       message:message
                                                                preferredStyle:UIAlertControllerStyleActionSheet];
@@ -55,6 +55,10 @@ void NXShowRecoveryMenu(void) {
         }]];
         [menu addAction:[UIAlertAction actionWithTitle:@"nexcord.js を取り直して再起動" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             NXClearBundleCache();
+            NXReloadApp();
+        }]];
+        [menu addAction:[UIAlertAction actionWithTitle:@"診断情報を表示して再起動" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            NXRequestDiagnosticsNextLaunch();
             NXReloadApp();
         }]];
         [menu addAction:[UIAlertAction actionWithTitle:@"再起動" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {

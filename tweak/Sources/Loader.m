@@ -86,15 +86,43 @@ void NXClearBundleCache(void) {
     [[NSFileManager defaultManager] removeItemAtURL:ETagURL() error:nil];
 }
 
-NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource) {
+static NSURL *DiagnosticsFlagURL(void) { return [NXDirectory() URLByAppendingPathComponent:@"diagnostics-next"]; }
+static NSURL *FingerprintURL(void) { return [NXDirectory() URLByAppendingPathComponent:@"nexcord.fingerprint"]; }
+
+void NXRequestDiagnosticsNextLaunch(void) {
+    [[NSData data] writeToURL:DiagnosticsFlagURL() atomically:YES];
+}
+
+BOOL NXConsumeDiagnosticsRequest(NSData *bundle) {
+    BOOL requested = [[NSFileManager defaultManager] fileExistsAtPath:DiagnosticsFlagURL().path];
+    if (requested) [[NSFileManager defaultManager] removeItemAtURL:DiagnosticsFlagURL() error:nil];
+
+    // nexcord.js が入れ替わったら、最初の 1 回は診断を出す
+    if (bundle) {
+        uint64_t hash = 1469598103934665603ULL;
+        const uint8_t *bytes = bundle.bytes;
+        for (NSUInteger i = 0; i < bundle.length; i++) hash = (hash ^ bytes[i]) * 1099511628211ULL;
+        NSString *fingerprint = [NSString stringWithFormat:@"%lu-%016llx", (unsigned long)bundle.length, hash];
+        NSString *previous = [NSString stringWithContentsOfURL:FingerprintURL() encoding:NSUTF8StringEncoding error:nil];
+        if (![fingerprint isEqualToString:previous]) {
+            [fingerprint writeToURL:FingerprintURL() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            requested = YES;
+        }
+    }
+    return requested;
+}
+
+NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, BOOL showDiagnostics) {
     NSDictionary *info = @{
         @"tweakVersion": @NX_VERSION,
         @"safeMode": @(safe != NXSafeReasonNone),
         @"safeReason": safe == NXSafeReasonCrashes ? @"crashes" : safe == NXSafeReasonManual ? @"manual" : @"",
         @"bundleSource": bundleSource ?: @"",
         @"directory": NXDirectory().path ?: @"",
+        @"loadPath": path ?: @"",
+        @"showDiagnostics": @(showDiagnostics),
     };
     NSData *json = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
-    NSString *js = [NSString stringWithFormat:@"globalThis.__NEXCORD_NATIVE__=%@;", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];
+    NSString *js = [NSString stringWithFormat:@"globalThis.__NEXCORD_NATIVE__=%@;\n", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];
     return [js dataUsingEncoding:NSUTF8StringEncoding];
 }
