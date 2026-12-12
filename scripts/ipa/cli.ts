@@ -82,7 +82,7 @@ async function main() {
     const outPath = resolve(value("--out") ?? "Nexcord.ipa");
     writeFileSync(outPath, out);
     console.log(`できました: ${outPath}（${(out.length / 1024 / 1024).toFixed(1)} MB）`);
-    console.log("このファイルを iPhone に送り、SideStore の「+」から入れてください。");
+    console.log("iPhone を USB でつなぎ、iloader の IPA を入れる操作でこのファイルを選んでください。");
 }
 
 main().catch(err => fail(err instanceof Error ? err.message : String(err)));

@@ -58,7 +58,7 @@ npm run ipa -- build Discord.ipa --out Nexcord.ipa    # 最新リリースの部
 - 名前を「Nexcord」にする
 - アイコンを差し替える
 
-署名はしません。出来上がった `Nexcord.ipa` は、SideStore で入れてください。
+署名はしません。出来上がった `Nexcord.ipa` は、iPhone を USB でつないで [iloader](https://github.com/nab138/iloader) の「IPA を入れる」操作で入れてください（LocalDevVPN が 2026 年 12 月に App Store から消えたため、SideStore は使っていません）。無料の Apple ID では 7 日ごとに入れ直しが必要です。
 
 ## 使い方
 
