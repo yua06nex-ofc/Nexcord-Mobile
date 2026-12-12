@@ -1,0 +1,46 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Nexus Inc. NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { scanText, TOKEN_RE } from "../src/js/plugins/nexcordShield/scan";
+
+const reasons = (text: string) => scanText(text).map(t => `${t.host}:${t.reason}`);
+
+test("公式ドメインは警告しない", () => {
+    assert.deepEqual(reasons("https://discord.com/channels/1 https://cdn.discordapp.com/a.png https://www.steamcommunity.com/id/x"), []);
+});
+
+test("似せたドメインを見つける", () => {
+    assert.deepEqual(reasons("https://dlscord.com/login"), ["dlscord.com:lookalike"]);
+    assert.deepEqual(reasons("https://discord-nitro-gift.com/x"), ["discord-nitro-gift.com:lookalike"]);
+    assert.deepEqual(reasons("https://steamcornmunity.com/trade"), ["steamcornmunity.com:lookalike"]);
+});
+
+test("ギフトの文面と怪しいドメインの組み合わせ", () => {
+    assert.deepEqual(reasons("無料ニトロ配布中 https://free-claim.xyz/"), ["free-claim.xyz:gift"]);
+    assert.deepEqual(reasons("https://claim-zone.xyz/"), []);
+});
+
+test("IP アドレスと国際化ドメイン", () => {
+    assert.deepEqual(reasons("http://192.168.0.1/x"), ["192.168.0.1:ip"]);
+    assert.deepEqual(reasons("http://2130706433/"), ["2130706433:ip"]);
+    assert.deepEqual(reasons("https://xn--dscord-8cf.com/"), ["xn--dscord-8cf.com:punycode"]);
+    assert.deepEqual(reasons("https://dіscord.com/"), ["dіscord.com:punycode"]);
+});
+
+test("ユーザー情報付きの URL でも本当のホストを見る", () => {
+    assert.deepEqual(reasons("https://discord.com@dlscord.com/x"), ["dlscord.com:lookalike"]);
+});
+
+test("トークンらしき文字列", () => {
+    // 本物のトークンに見えてシークレット検出に止められないよう、形だけ同じ文字列を実行時に組み立てる
+    const fake = ["M" + "x".repeat(25), "y".repeat(6), "z".repeat(30)].join(".");
+    assert.equal(TOKEN_RE.test(fake), true);
+    assert.equal(TOKEN_RE.test(`mfa.${"q".repeat(84)}`), true);
+    assert.equal(TOKEN_RE.test("こんにちは https://discord.com"), false);
+});

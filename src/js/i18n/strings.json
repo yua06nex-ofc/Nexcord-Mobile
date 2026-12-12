@@ -6,5 +6,249 @@
     "boot.pluginFailed": {
         "ja": "{count} 個のプラグインを開始できませんでした",
         "en": "{count} plugins failed to start"
+    },
+    "notifyRules.add": {
+        "ja": "ルールを追加",
+        "en": "Add rule"
+    },
+    "notifyRules.attachment": {
+        "ja": "添付ファイル",
+        "en": "Attachment"
+    },
+    "notifyRules.badTime": {
+        "ja": "23:00 のように 24 時間表記で入力してください。",
+        "en": "Use 24 hour time such as 23:00."
+    },
+    "notifyRules.delete": {
+        "ja": "削除",
+        "en": "Delete"
+    },
+    "notifyRules.description": {
+        "ja": "キーワード、特定の人、特定のサーバーやチャンネルを組み合わせて、自分だけの通知を作れます。条件を複数入れると、すべてに当てはまるメッセージだけ通知します。項目はカンマで区切ります。ID は開発者モードで右クリックしてコピーできます。",
+        "en": "Combine keywords, people, servers and channels to make your own notifications. When a rule has several conditions, a message must match all of them. Separate entries with commas. Copy IDs by right clicking with Developer Mode on."
+    },
+    "notifyRules.dm": {
+        "ja": "DM",
+        "en": "DM"
+    },
+    "notifyRules.empty": {
+        "ja": "まだルールがありません。",
+        "en": "No rules yet."
+    },
+    "notifyRules.field.enabled": {
+        "ja": "このルールを使う",
+        "en": "Use this rule"
+    },
+    "notifyRules.field.idPlaceholder": {
+        "ja": "空欄なら条件にしない",
+        "en": "Leave empty to ignore"
+    },
+    "notifyRules.field.keywords": {
+        "ja": "キーワード",
+        "en": "Keywords"
+    },
+    "notifyRules.field.keywordsPlaceholder": {
+        "ja": "例: Nexcord, リリース, 締め切り",
+        "en": "Nexcord, release, deadline"
+    },
+    "notifyRules.field.name": {
+        "ja": "ルール名",
+        "en": "Rule name"
+    },
+    "notifyRules.field.namePlaceholder": {
+        "ja": "例: リリース情報",
+        "en": "Release news, for example"
+    },
+    "notifyRules.field.places": {
+        "ja": "サーバー ID またはチャンネル ID",
+        "en": "Server or channel IDs"
+    },
+    "notifyRules.field.priority": {
+        "ja": "優先",
+        "en": "Priority"
+    },
+    "notifyRules.field.priorityDescription": {
+        "ja": "おやすみ時間中でも通知します。",
+        "en": "Notify even during quiet hours."
+    },
+    "notifyRules.field.users": {
+        "ja": "送信者のユーザー ID",
+        "en": "Sender user IDs"
+    },
+    "notifyRules.notificationTitle": {
+        "ja": "{name}（{rule}）",
+        "en": "{name} ({rule})"
+    },
+    "notifyRules.title": {
+        "ja": "通知ルール",
+        "en": "Notification rules"
+    },
+    "notifyRules.untitled": {
+        "ja": "通知ルール",
+        "en": "Notification rule"
+    },
+    "profiles.active": {
+        "ja": "使用中",
+        "en": "In use"
+    },
+    "profiles.cancel": {
+        "ja": "キャンセル",
+        "en": "Cancel"
+    },
+    "profiles.created": {
+        "ja": "「{name}」を保存しました",
+        "en": "Saved {name}"
+    },
+    "profiles.delete": {
+        "ja": "削除",
+        "en": "Delete"
+    },
+    "profiles.deleteBody": {
+        "ja": "「{name}」を削除します。元に戻せません。",
+        "en": "{name} will be deleted. This cannot be undone."
+    },
+    "profiles.deleteTitle": {
+        "ja": "プロファイルを削除",
+        "en": "Delete profile"
+    },
+    "profiles.description": {
+        "ja": "今のプラグイン、設定、クイック CSS をプロファイルとして保存し、ワンクリックで切り替えられます。仕事用、ゲーム用、配信用などに分けて使えます。切り替える前の設定は「切り替え前の設定」として自動で残ります。",
+        "en": "Save your current plugins, settings and Quick CSS as a profile and switch with one click. Keep separate ones for work, gaming or streaming. The settings from before a switch are kept automatically as Before switching."
+    },
+    "profiles.empty": {
+        "ja": "まだプロファイルがありません。",
+        "en": "No profiles yet."
+    },
+    "profiles.failed": {
+        "ja": "うまくいきませんでした。もう一度試してください。",
+        "en": "Something went wrong. Please try again."
+    },
+    "profiles.namePlaceholder": {
+        "ja": "プロファイル名（例: ゲーム用）",
+        "en": "Profile name, such as Gaming"
+    },
+    "profiles.overwrite": {
+        "ja": "上書き保存",
+        "en": "Update"
+    },
+    "profiles.overwritten": {
+        "ja": "「{name}」を今の設定で上書きしました",
+        "en": "Updated {name} with your current settings"
+    },
+    "profiles.previousName": {
+        "ja": "切り替え前の設定",
+        "en": "Before switching"
+    },
+    "profiles.reloadLater": {
+        "ja": "あとで",
+        "en": "Later"
+    },
+    "profiles.reloadNow": {
+        "ja": "今すぐ再読み込み",
+        "en": "Reload now"
+    },
+    "profiles.reloadTitle": {
+        "ja": "再読み込みが必要です",
+        "en": "Reload needed"
+    },
+    "profiles.save": {
+        "ja": "今の設定を保存",
+        "en": "Save current settings"
+    },
+    "profiles.savedAt": {
+        "ja": "{time} に保存",
+        "en": "Saved {time}"
+    },
+    "profiles.switch": {
+        "ja": "切り替え",
+        "en": "Switch"
+    },
+    "profiles.switched": {
+        "ja": "「{name}」に切り替えました。再読み込みするとすべて反映されます。",
+        "en": "Switched to {name}. Reload to apply everything."
+    },
+    "profiles.title": {
+        "ja": "プロファイル",
+        "en": "Profiles"
+    },
+    "shield.guard.AnonymiseFileNames": {
+        "ja": "送るファイルの名前を匿名にする",
+        "en": "Anonymise names of files you send"
+    },
+    "shield.guard.ClearURLs": {
+        "ja": "リンクから追跡用パラメータを取り除く",
+        "en": "Remove tracking parameters from links"
+    },
+    "shield.guard.NoTrack": {
+        "ja": "Discord の分析データ送信を止める",
+        "en": "Stop Discord analytics"
+    },
+    "shield.reason.gift": {
+        "ja": "偽の Nitro ギフトの可能性があります",
+        "en": "This may be a fake Nitro gift"
+    },
+    "shield.reason.ip": {
+        "ja": "ドメインではなく IP アドレスを直接指しています",
+        "en": "This points straight at an IP address instead of a domain"
+    },
+    "shield.reason.lookalike": {
+        "ja": "Discord や有名サービスに似せた偽ドメインの可能性があります",
+        "en": "This looks like a fake domain imitating Discord or a well known service"
+    },
+    "shield.reason.punycode": {
+        "ja": "見た目をごまかした国際化ドメインです",
+        "en": "This international domain may be disguising its real name"
+    },
+    "shield.restartLater": {
+        "ja": "あとで",
+        "en": "Later"
+    },
+    "shield.restartNow": {
+        "ja": "今すぐ再読み込み",
+        "en": "Reload now"
+    },
+    "shield.restartSubtitle": {
+        "ja": "保護機能を有効にするには Discord を再読み込みしてください。",
+        "en": "Reload Discord to turn the protection on."
+    },
+    "shield.restartTitle": {
+        "ja": "再読み込みが必要です",
+        "en": "Reload needed"
+    },
+    "shield.status.description": {
+        "ja": "Nexcord Shield と一緒に使うと安心なプライバシー保護です。",
+        "en": "These privacy guards work well together with Nexcord Shield."
+    },
+    "shield.status.enable": {
+        "ja": "有効にする",
+        "en": "Turn on"
+    },
+    "shield.status.off": {
+        "ja": "オフ",
+        "en": "Off"
+    },
+    "shield.status.on": {
+        "ja": "オン",
+        "en": "On"
+    },
+    "shield.token.body": {
+        "ja": "このメッセージにはアカウントのトークンらしき文字列が含まれています。トークンを渡すとアカウントを乗っ取られるので、誰にも送らないでください。",
+        "en": "This message seems to contain an account token. Anyone with your token can take over your account, so never send it to anyone."
+    },
+    "shield.token.ok": {
+        "ja": "わかりました",
+        "en": "Got it"
+    },
+    "shield.token.title": {
+        "ja": "送信を止めました",
+        "en": "Message not sent"
+    },
+    "shield.warning.item": {
+        "ja": "{host}: {reason}",
+        "en": "{host}: {reason}"
+    },
+    "shield.warning.title": {
+        "ja": "Nexcord Shield: 危険なリンクの可能性があります",
+        "en": "Nexcord Shield: this link may be dangerous"
     }
 }
