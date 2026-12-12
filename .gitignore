@@ -15,3 +15,7 @@ packages/
 *.mobileprovision
 *.pem
 *.key
+
+# CI が dist/nexcord.js をコピーする場所
+tweak/Resources/nexcord.js
+out/

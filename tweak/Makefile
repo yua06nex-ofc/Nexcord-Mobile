@@ -7,10 +7,20 @@ ARCHS = arm64
 INSTALL_TARGET_PROCESSES = Discord
 THEOS_PACKAGE_SCHEME = rootless
 
+PACKAGE_VERSION = $(shell grep '^Version:' control | cut -d' ' -f2)
+
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = NexcordTweak
-NexcordTweak_FILES = Tweak.x
-NexcordTweak_CFLAGS = -fobjc-arc
+NexcordTweak_FILES = Tweak.x Sideloading.x $(wildcard Sources/*.m)
+NexcordTweak_CFLAGS = -fobjc-arc -DNX_VERSION=\"$(PACKAGE_VERSION)\"
+NexcordTweak_FRAMEWORKS = Foundation UIKit Security
+# CydiaSubstrate に頼らず ObjC ランタイムで差し替える。脱獄なしの IPA でもそのまま動く
+NexcordTweak_LOGOS_DEFAULT_GENERATOR = internal
+
+BUNDLE_NAME = NexcordResources
+NexcordResources_INSTALL_PATH = /Library/Application Support
+NexcordResources_RESOURCE_DIRS = Resources
 
 include $(THEOS_MAKE_PATH)/tweak.mk
+include $(THEOS_MAKE_PATH)/bundle.mk

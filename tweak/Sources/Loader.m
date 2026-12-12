@@ -1,0 +1,100 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Nexus Inc. NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#import "Nexcord.h"
+
+static const NSTimeInterval kUpdateTimeout = 3.0;
+static const NSUInteger kMaxBundleSize = 32 * 1024 * 1024;
+
+static NSURL *CacheURL(void) { return [NXDirectory() URLByAppendingPathComponent:@"nexcord.js"]; }
+static NSURL *ETagURL(void) { return [NXDirectory() URLByAppendingPathComponent:@"nexcord.etag"]; }
+
+static BOOL LooksLikeBundle(NSData *data) {
+    if (data.length == 0 || data.length > kMaxBundleSize) return NO;
+    // GitHub のエラーページ（HTML）をつかまないように、先頭が < のものは捨てる
+    const char *bytes = data.bytes;
+    for (NSUInteger i = 0; i < MIN(data.length, (NSUInteger)64); i++) {
+        if (bytes[i] == ' ' || bytes[i] == '\n' || bytes[i] == '\r' || bytes[i] == '\t') continue;
+        return bytes[i] != '<';
+    }
+    return YES;
+}
+
+/** 更新を確かめる。新しいものがあればキャッシュを書き換える。最大 kUpdateTimeout 秒待つ */
+static void CheckForUpdate(void) {
+    NSURL *cache = CacheURL();
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:NX_UPDATE_URL]
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                       timeoutInterval:kUpdateTimeout];
+    NSString *etag = [NSString stringWithContentsOfURL:ETagURL() encoding:NSUTF8StringEncoding error:nil];
+    if (etag.length && [[NSFileManager defaultManager] fileExistsAtPath:cache.path]) [request setValue:etag forHTTPHeaderField:@"If-None-Match"];
+
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.timeoutIntervalForRequest = kUpdateTimeout;
+    config.timeoutIntervalForResource = kUpdateTimeout + 1;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
+
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSHTTPURLResponse *http = [response isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)response : nil;
+        if (error || !http) {
+            NXLog(@"更新を確かめられませんでした: %@", error.localizedDescription ?: @"応答なし");
+        } else if (http.statusCode == 304) {
+            NXLog(@"nexcord.js は最新です");
+        } else if (http.statusCode == 200 && LooksLikeBundle(data)) {
+            if ([data writeToURL:cache atomically:YES]) {
+                NSString *newTag = http.allHeaderFields[@"Etag"] ?: http.allHeaderFields[@"ETag"];
+                if (newTag.length) [newTag writeToURL:ETagURL() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                else [[NSFileManager defaultManager] removeItemAtURL:ETagURL() error:nil];
+                NXLog(@"nexcord.js を更新しました（%lu バイト）", (unsigned long)data.length);
+            }
+        } else {
+            NXLog(@"更新の取得に失敗しました（HTTP %ld）", (long)http.statusCode);
+        }
+        dispatch_semaphore_signal(done);
+    }] resume];
+
+    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kUpdateTimeout + 1.5) * NSEC_PER_SEC)));
+    [session finishTasksAndInvalidate];
+}
+
+NSData *NXLoadBundle(NSString **source) {
+    CheckForUpdate();
+
+    NSData *cached = [NSData dataWithContentsOfURL:CacheURL()];
+    if (LooksLikeBundle(cached)) {
+        if (source) *source = @"cache";
+        return cached;
+    }
+
+    NSString *bundled = [NXResourceBundle() pathForResource:@"nexcord" ofType:@"js"];
+    NSData *data = bundled ? [NSData dataWithContentsOfFile:bundled] : nil;
+    if (LooksLikeBundle(data)) {
+        if (source) *source = @"bundled";
+        return data;
+    }
+
+    if (source) *source = @"none";
+    return nil;
+}
+
+void NXClearBundleCache(void) {
+    [[NSFileManager defaultManager] removeItemAtURL:CacheURL() error:nil];
+    [[NSFileManager defaultManager] removeItemAtURL:ETagURL() error:nil];
+}
+
+NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource) {
+    NSDictionary *info = @{
+        @"tweakVersion": @NX_VERSION,
+        @"safeMode": @(safe != NXSafeReasonNone),
+        @"safeReason": safe == NXSafeReasonCrashes ? @"crashes" : safe == NXSafeReasonManual ? @"manual" : @"",
+        @"bundleSource": bundleSource ?: @"",
+        @"directory": NXDirectory().path ?: @"",
+    };
+    NSData *json = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
+    NSString *js = [NSString stringWithFormat:@"globalThis.__NEXCORD_NATIVE__=%@;", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];
+    return [js dataUsingEncoding:NSUTF8StringEncoding];
+}

@@ -1,0 +1,48 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Nexus Inc. NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#import <Foundation/Foundation.h>
+
+#define NX_DISCORD_BUNDLE_ID @"com.hammerandchisel.discord"
+#define NX_UPDATE_URL @"https://github.com/yua06nex-ofc/Nexcord-Mobile/releases/latest/download/nexcord.js"
+
+#ifndef NX_VERSION
+#define NX_VERSION "0.0.0"
+#endif
+
+void NXLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
+/** Documents/Nexcord（なければ作る） */
+NSURL *NXDirectory(void);
+
+/** NexcordResources.bundle の場所（脱獄環境と、IPA に組み込んだ場合の両方） */
+NSBundle *NXResourceBundle(void);
+
+// 起動の記録とセーフモード（Boot.m）
+typedef NS_ENUM(NSInteger, NXSafeReason) {
+    NXSafeReasonNone = 0,
+    NXSafeReasonManual,
+    NXSafeReasonCrashes,
+};
+
+/** 起動開始を記録し、今回セーフモードで起動するべきかを返す */
+NXSafeReason NXBeginBoot(void);
+/** 起動が落ち着いたら呼ぶ。連続失敗の数を 0 に戻す */
+void NXMarkBootHealthy(void);
+/** 次回の起動をセーフモードにするか */
+void NXSetSafeModeNextLaunch(BOOL enabled);
+
+// JS の読み込み（Loader.m）
+/** nexcord.js を返す。更新を確かめ、だめならキャッシュ、それもなければ同梱版 */
+NSData *NXLoadBundle(NSString **source);
+/** キャッシュを消して、次回は取り直す */
+void NXClearBundleCache(void);
+/** Discord の JS より先に実行する短い JS（ネイティブ側の情報を渡す） */
+NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource);
+
+// 復旧メニュー（Menu.m）
+void NXShowRecoveryMenu(void);
+void NXReloadApp(void);

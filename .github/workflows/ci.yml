@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -28,14 +29,20 @@ jobs:
         with:
           name: nexcord.js
           path: dist/nexcord.js
+          if-no-files-found: error
 
   tweak:
     name: NexcordTweak
+    needs: js
     runs-on: macos-latest
     env:
       THEOS: ${{ github.workspace }}/theos
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nexcord.js
+          path: tweak/Resources
       - name: Theos を用意する
         run: |
           brew install ldid make dpkg xz
@@ -44,9 +51,44 @@ jobs:
       - name: ビルド
         working-directory: tweak
         run: make package FINALPACKAGE=1
+      - name: IPA に組み込む部品をまとめる
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp tweak/.theos/obj/NexcordTweak.dylib out/
+          bundle=$(find tweak/.theos/_ -type d -name NexcordResources.bundle | head -n 1)
+          test -n "$bundle"
+          test -f "$bundle/nexcord.js"
+          (cd "$(dirname "$bundle")" && zip -qr "$GITHUB_WORKSPACE/out/NexcordResources.bundle.zip" NexcordResources.bundle)
+          cp tweak/packages/*.deb out/
+          # CydiaSubstrate に依存していないこと（脱獄なしで動く条件）を確かめる
+          if otool -L out/NexcordTweak.dylib | grep -qi substrate; then
+            echo "NexcordTweak.dylib が CydiaSubstrate に依存しています" >&2
+            exit 1
+          fi
+          otool -L out/NexcordTweak.dylib
+          ls -l out
       - uses: actions/upload-artifact@v4
         with:
           name: NexcordTweak
-          path: |
-            tweak/packages/*.deb
-            tweak/.theos/obj/NexcordTweak.dylib
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [js, tweak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: リリースを作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l assets
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --title "Nexcord Mobile $GITHUB_REF_NAME" --generate-notes --prerelease
