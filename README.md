@@ -25,7 +25,45 @@ npm install
 npm run build        # dist/nexcord.js
 ```
 
-`NexcordTweak` は [Theos](https://theos.dev) でビルドします。GitHub Actions の macOS ランナーで自動的に作られます（`.github/workflows/ci.yml`）。
+`NexcordTweak` は [Theos](https://theos.dev) でビルドします。GitHub Actions の macOS ランナーで自動的に作られます（`.github/workflows/ci.yml`）。`v*` のタグを付けると、リリースに次のものが載ります。
+
+- `nexcord.js`
+- `NexcordTweak.dylib`
+- `NexcordResources.bundle.zip`
+- `.deb`
+
+## IPA の組み立て（Windows でも可）
+
+復号済みの Discord の IPA を自分で用意して、次を実行します。Node.js 22 以上が要ります。
+
+```sh
+npm install
+npm run ipa -- inspect Discord.ipa                    # 使う前の確認（読むだけで、何も実行しない）
+npm run ipa -- build Discord.ipa --out Nexcord.ipa    # 最新リリースの部品を組み込む
+```
+
+`inspect` が確かめること：
+- バンドル ID
+- バージョン
+- 復号されているか
+- 実行ファイルに余計な dylib が足されていないか
+- 怪しい同梱物がないか
+
+問題が見つかった場合、`build` は止まります。
+
+`build` でやること：
+- 実行ファイルに `NexcordTweak.dylib` の読み込みを足す
+- `NexcordResources.bundle` を入れる
+- 拡張機能を外す（無料の Apple ID のため）
+- 名前を「Nexcord」にする
+- アイコンを差し替える
+
+署名はしません。出来上がった `Nexcord.ipa` は、SideStore で入れてください。
+
+## 使い方
+
+- iPhone を少し長めに振ると、復旧メニューが開きます。セーフモードでの再起動と、`nexcord.js` の取り直しができます。
+- 起動直後に落ちることが 3 回続いた場合、次の起動は自動的にセーフモード（Nexcord なしの Discord）になります。
 
 ## 注意
 
