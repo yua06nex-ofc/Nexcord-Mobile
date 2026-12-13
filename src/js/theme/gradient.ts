@@ -52,7 +52,11 @@ export const gradientState = {
     /** 色の変換に届いた、グラデーション中の補足（3 つめの引数）の形 */
     contextSample: "",
     /** 生の色の表（RawColor）の Aurora の色の差し替え */
-    raw: "まだ"
+    raw: "まだ",
+    /** アプリが戻った・設定が同期されたなどのあとに流し直した回数 */
+    reasserted: 0,
+    /** 背景のグラデーションが無くなったところを Nexcord のもので埋めた回数 */
+    filled: 0
 };
 
 /** いま使うグラデーションの色（オフなら null） */
@@ -190,6 +194,22 @@ function pickGradient(theme: unknown): Partial<GradientSettings> {
     return out;
 }
 
+/** アプリが前に戻ったら知らせる（React Native の AppState） */
+function watchAppState(onActive: () => void) {
+    waitFor(byProps("addEventListener", "currentState"), appState => {
+        if (!isObject(appState) || typeof appState.addEventListener !== "function") return;
+        try {
+            let previous = appState.currentState;
+            appState.addEventListener("change", (next: string) => {
+                if (next === "active" && previous !== "active") onActive();
+                previous = next;
+            });
+        } catch (err) {
+            log("warn", "アプリの状態を見張れませんでした", err);
+        }
+    });
+}
+
 function withDispatcher(run: (dispatcher: any) => void) {
     waitFor(byProps("dispatch", "subscribe", "_actionHandlers"), dispatcher => {
         try { run(dispatcher); } catch (err) { log("error", "グラデーションの切り替えに失敗しました", err); }
@@ -222,6 +242,12 @@ function applyWhenReady(presetId: number) {
         // ② それ以外の操作（ログイン・アカウントの設定の同期など）で戻されたら、すぐ流し直す
         after(dispatcher, "dispatch", args => {
             if (ours || !activeColors) return undefined;
+            const type = isObject(args[0]) && typeof args[0].type === "string" ? args[0].type : "";
+            if (type) {
+                noteAction(type);
+                // ③ Store を見ても分からない戻し方があるので、きっかけになりそうな操作のあとは流し直す
+                if (type !== ACTION && REASSERT_ON.test(type)) reassert?.(type);
+            }
             const current = rawPresetId();
             if (current === undefined || current === presetId) return undefined;
             const action = args[0];
@@ -247,6 +273,25 @@ function applyWhenReady(presetId: number) {
             setTimeoutSafe(apply, 0);
         };
 
+        // ③ の流し直し。続けて来たものは 0.3 秒待ってまとめる。1 分に 30 回まで
+        let pending = false;
+        const reassertTimes: number[] = [];
+        reassert = cause => {
+            reassertCauses.set(cause, (reassertCauses.get(cause) ?? 0) + 1);
+            if (pending) return;
+            const now = Date.now();
+            while (reassertTimes.length && now - reassertTimes[0] > 60000) reassertTimes.shift();
+            if (reassertTimes.length >= 30) return;
+            reassertTimes.push(now);
+            pending = true;
+            setTimeoutSafe(() => {
+                pending = false;
+                gradientState.reasserted++;
+                apply();
+            }, 300);
+        };
+        watchAppState(() => reassert?.("アプリが前に戻った"));
+
         // ログインの処理が終わるとアカウントの設定で上書きされることがあるので、そのあとにもう一度流す
         const onOpen = () => {
             dispatcher.unsubscribe?.("CONNECTION_OPEN", onOpen);
@@ -257,6 +302,29 @@ function applyWhenReady(presetId: number) {
         if (!getSettings().gradientApplied) updateSettings(s => { s.gradientApplied = true; });
     });
 }
+
+/** 直前に流れた Discord の操作（診断用、新しいものが後ろ） */
+const recentActions: string[] = [];
+function noteAction(type: string) {
+    if (recentActions[recentActions.length - 1] === type) return;
+    recentActions.push(type);
+    if (recentActions.length > 8) recentActions.shift();
+}
+/** 背景のグラデーションがあり→なし、なし→ありになった記録 */
+const transitions: string[] = [];
+let lastHadBackground: boolean | undefined;
+function noteBackground(has: boolean) {
+    if (lastHadBackground === has) return;
+    const first = lastHadBackground === undefined;
+    lastHadBackground = has;
+    if (first || transitions.length >= 10) return;
+    transitions.push(`${has ? "なし→あり" : "あり→なし"}（直前の操作: ${recentActions.slice(-5).join(", ") || "なし"}）`);
+}
+
+/** 流し直すきっかけにする操作（アプリが戻った・アカウントの設定の同期・テーマの変更・つなぎ直し） */
+const REASSERT_ON = /APP_STATE|USER_SETTINGS_PROTO|CONNECTION_OPEN|THEME|CUSTOM_THEME|ACCESSIBILITY|WINDOW_FOCUS|BACKGROUND_SYNC/;
+const reassertCauses = new Map<string, number>();
+let reassert: ((cause: string) => void) | undefined;
 
 /** 戻した操作の名前を診断に残す（同じものは数だけ数える） */
 const revertCauses = new Map<string, number>();
@@ -284,6 +352,9 @@ function setTimeoutSafe(fn: () => void, ms: number) {
 /** 診断用の 1 行 */
 export function gradientReport() {
     const lines = [`グラデーション: ${gradientState.status} / 流した回数 ${gradientState.dispatched}（戻す操作の書き換え ${gradientState.blocked}、戻されて流し直し ${gradientState.restored}）`];
+    lines.push(`  流し直し（アプリが戻ったときなど）: ${gradientState.reasserted} 回 / 無くなった背景を埋めた: ${gradientState.filled} 回`);
+    if (reassertCauses.size) lines.push(`  流し直しのきっかけ: ${[...reassertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
+    if (transitions.length) lines.push(`  背景の切り替わり: ${transitions.join(" / ")}`);
     if (revertCauses.size) lines.push(`  戻そうとした操作: ${[...revertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
     lines.push(`  生の色の表: ${gradientState.raw}`);
@@ -368,7 +439,17 @@ function wrapUtils(path: string, exports: Record<string, any>) {
         // フック（use〜）と部品（大文字）は包まない
         if (typeof exports[key] !== "function" || /^use|^[A-Z]/.test(key)) continue;
         try {
+            const isBackgroundHook = /useColorThemeBackground/.test(path) && key === "default";
             after(exports, key, (args, result) => {
+                if (isBackgroundHook) {
+                    noteBackground(isObject(result));
+                    // ④ Discord が背景のグラデーションを無しにしても、Nexcord のものを返す
+                    if (result == null && activeColors && borrowed && gradientState.dispatched > 0) {
+                        gradientState.filled++;
+                        record(`${short}.${key}`, args, result, borrowed);
+                        return borrowed;
+                    }
+                }
                 const replaced = replaceGradientValue(key, args, result);
                 record(`${short}.${key}`, args, result, replaced);
                 return replaced;

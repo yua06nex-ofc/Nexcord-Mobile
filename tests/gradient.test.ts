@@ -68,7 +68,16 @@ __d(function (g, r, i, a, module, exports) {
     exports.colorToHex = function (c) { return "#123456"; };
     r(10).fileFinishedImporting("modules/client_themes/native/ClientThemesUtils.tsx");
 }, 60, [10]);
-__r(20); __r(30); __r(50); __r(40); __r(60);
+__d(function (g, r, i, a, module, exports) {
+    // スクショのあとのように、Discord が背景のグラデーションを無しにした状態
+    exports.default = function useColorThemeBackground() { return null; };
+    r(10).fileFinishedImporting("modules/client_themes/native/useColorThemeBackground.tsx");
+}, 70, [10]);
+__d(function (g, r, i, a, module, exports) {
+    exports.currentState = "active";
+    exports.addEventListener = function (type, fn) { globalThis.appStateListener = fn; return { remove: function () {} }; };
+}, 80, []);
+__r(20); __r(30); __r(50); __r(40); __r(60); __r(70); __r(80);
 `;
 
 function boot(theme: Record<string, unknown>) {
@@ -148,6 +157,19 @@ test("オンにすると Aurora を書き換えて、Discord に切り替えを�
     assert.equal(tokens.RawColor.BG_GRADIENT_AURORA_3, "#8a4dff");
     assert.equal(tokens.RawColor.BG_GRADIENT_AURORA_5, "#8a4dff");
     assert.equal(tokens.RawColor.BRAND_500, "#6f86ff");
+
+    // Discord が背景のグラデーションを無しにしても、借りたプリセットを返す
+    assert.equal(vm.runInContext("__r(70).default()", ctx).id, 12);
+
+    // アプリが前に戻ったら流し直す
+    const before = ctx.dispatched.length;
+    ctx.appStateListener("background");
+    ctx.appStateListener("active");
+    assert.equal(ctx.dispatched.length, before + 1);
+    assert.equal(ctx.dispatched.at(-1).presetId, 12);
+    // アカウントの設定の同期のあとも流し直す
+    dispatcher.dispatch({ type: "USER_SETTINGS_PROTO_UPDATE" });
+    assert.equal(ctx.dispatched.at(-1).type, "UPDATE_BACKGROUND_GRADIENT_PRESET");
 
     const resolve = (name: string, context: unknown) => tokens.default.internal.resolveSemanticColor("darker", tokens.tokenFor(name), context);
     assert.equal(resolve("BG_GRADIENT_AURORA_2", {}), "#ff5e8a");
