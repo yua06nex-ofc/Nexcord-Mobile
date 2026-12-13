@@ -1,0 +1,116 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Nexus Inc. NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// Discord のグラデーションテーマ（client_themes）に似せた偽のモジュールで、
+// Nexcord のグラデーションが「Aurora」のプリセットを書き換えて切り替えるかを確かめる。先に `npm run build` が必要。
+
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import vm from "node:vm";
+
+import { gradientColorsFor, GRADIENT_DEFAULTS, rewritePreset } from "../src/js/theme/gradient";
+
+const DIST = new URL("../dist/nexcord.js", import.meta.url);
+
+const FAKE_DISCORD = `
+(function (global) {
+    var modules = new Map();
+    global.__d = function (factory, id, deps) { if (!modules.has(id)) modules.set(id, { factory: factory, deps: deps, isInitialized: false, publicModule: { exports: {} } }); };
+    global.__r = function (id) {
+        var m = modules.get(id);
+        if (m.isInitialized) return m.publicModule.exports;
+        m.isInitialized = true;
+        m.factory(global, global.__r, null, null, m.publicModule, m.publicModule.exports, m.deps);
+        return m.publicModule.exports;
+    };
+})(globalThis);
+globalThis.dispatched = [];
+__d(function (g, r, i, a, module, exports) { exports.fileFinishedImporting = function () {}; }, 10, []);
+__d(function (g, r, i, a, module, exports) {
+    var key = Symbol("semanticColor");
+    exports.SemanticColor = {};
+    exports.tokenFor = function (name) { var t = {}; t[key] = name; return t; };
+    exports.default = { internal: { resolveSemanticColor: function () { return "#111111"; } } };
+    r(10).fileFinishedImporting("../discord_common/js/packages/tokens/native.tsx");
+}, 20, [10]);
+__d(function (g, r, i, a, module, exports) {
+    var aurora = { type: "backgroundGradientPreset", id: 12, theme: "darker", angle: 169.5, midpointPercentage: 20,
+        colors: [5, 4, 3, 2, 1].map(function (n, i) { return { token: "BG_GRADIENT_AURORA_" + n, stop: i * 25 }; }) };
+    var other = { type: "backgroundGradientPreset", id: 8, theme: "darker", angle: 141, colors: [{ token: "BG_GRADIENT_SUNSET_1", stop: 0 }] };
+    exports.BACKGROUND_GRADIENT_PRESETS_MOBILE = [other, aurora];
+    r(10).fileFinishedImporting("modules/client_themes/ClientThemesConstants.tsx");
+}, 30, [10]);
+__d(function (g, r, i, a, module, exports) {
+    exports.dispatch = function (action) { globalThis.dispatched.push(action); };
+    exports.subscribe = function () {};
+    exports.unsubscribe = function () {};
+    exports._actionHandlers = {};
+}, 40, []);
+__r(20); __r(30); __r(40);
+`;
+
+function boot(theme: Record<string, unknown>) {
+    const saved: Record<string, string> = { "nexcord.settings": JSON.stringify({ plugins: {}, theme }) };
+    const ctx: Record<string, any> = {
+        console: { info() { }, warn() { }, error() { }, log() { } },
+        setTimeout: (fn: () => void) => fn(),
+        __turboModuleProxy: (name: string) => name === "SettingsManager"
+            ? { getConstants: () => ({ settings: saved }), setValues: (v: Record<string, string>) => Object.assign(saved, v) }
+            : null
+    };
+    ctx.globalThis = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(readFileSync(DIST, "utf8"), ctx);
+    vm.runInContext(FAKE_DISCORD, ctx);
+    return { ctx, tokens: vm.runInContext("__r(20)", ctx), constants: vm.runInContext("__r(30)", ctx) };
+}
+
+const skip = !existsSync(DIST) && "dist/nexcord.js がありません";
+
+test("グラデーションの色はプリセットと自分の色から選ばれる", () => {
+    assert.deepEqual(gradientColorsFor({ ...GRADIENT_DEFAULTS, gradientPreset: "sunset" }), ["#ffb15a", "#ff5e8a", "#8a4dff"]);
+    assert.deepEqual(gradientColorsFor({ ...GRADIENT_DEFAULTS, gradientPreset: "custom", gradientCustom: ["#000000", "", "#ffffff"] }), ["#000000", "#ffffff"]);
+    assert.deepEqual(gradientColorsFor({ ...GRADIENT_DEFAULTS, gradientPreset: "custom", gradientCustom: ["#000000"] }), ["#38c8f0", "#a66bff"], "1 色だけなら既定に戻す");
+});
+
+test("借りたプリセットは色の数・向き・区切りを書き換える", () => {
+    const preset = { id: 1, angle: 10, colors: [3, 2, 1].map(n => ({ token: `BG_GRADIENT_AURORA_${n}`, stop: 0 })) };
+    rewritePreset(preset, ["#111111", "#222222"], 90);
+    assert.deepEqual(preset.colors, [{ token: "BG_GRADIENT_AURORA_1", stop: 0 }, { token: "BG_GRADIENT_AURORA_2", stop: 100 }]);
+    assert.equal(preset.angle, 90);
+});
+
+test("オンにすると Aurora を書き換えて、Discord に切り替えを流す", { skip }, () => {
+    const { ctx, tokens, constants } = boot({ preset: "nexcord", gradient: true, gradientPreset: "sunset", gradientAngle: 45 });
+    const aurora = constants.BACKGROUND_GRADIENT_PRESETS_MOBILE[1];
+    assert.equal(aurora.angle, 45);
+    assert.equal(aurora.colors.length, 3);
+    assert.equal(JSON.stringify(ctx.dispatched.map((a: any) => [a.type, a.presetId])), JSON.stringify([["UPDATE_BACKGROUND_GRADIENT_PRESET", 12]]));
+
+    const resolve = (name: string, context: unknown) => tokens.default.internal.resolveSemanticColor("darker", tokens.tokenFor(name), context);
+    assert.equal(resolve("BG_GRADIENT_AURORA_2", {}), "#ff5e8a");
+    assert.equal(resolve("BACKGROUND_BASE_LOW", { gradient: { id: 12 } }), "#111111", "グラデーション中は背景を透かす");
+    assert.equal(resolve("BRAND_500", { gradient: { id: 12 } }), "#6f86ff", "アクセントの色は変える");
+    assert.equal(resolve("BACKGROUND_BASE_LOW", { gradient: null }), "#0f1530");
+});
+
+test("オフにすると、前に入れていたグラデーションを Discord の既定に戻す", { skip }, () => {
+    const { ctx } = boot({ gradient: false });
+    assert.equal(ctx.dispatched.length, 0, "入れていなければ何もしない");
+    const saved: Record<string, string> = { "nexcord.settings": JSON.stringify({ plugins: {}, theme: { gradient: false }, gradientApplied: true }) };
+    const ctx2: Record<string, any> = {
+        console: { info() { }, warn() { }, error() { }, log() { } },
+        setTimeout: (fn: () => void) => fn(),
+        __turboModuleProxy: (name: string) => name === "SettingsManager" ? { getConstants: () => ({ settings: saved }), setValues: (v: Record<string, string>) => Object.assign(saved, v) } : null
+    };
+    ctx2.globalThis = ctx2;
+    vm.createContext(ctx2);
+    vm.runInContext(readFileSync(DIST, "utf8"), ctx2);
+    vm.runInContext(FAKE_DISCORD, ctx2);
+    assert.equal(JSON.stringify(ctx2.dispatched.map((a: any) => a.presetId)), "[null]");
+    assert.equal(JSON.parse(saved["nexcord.settings"]).gradientApplied, false);
+});

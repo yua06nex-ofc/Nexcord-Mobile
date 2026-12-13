@@ -17,8 +17,12 @@ import { log } from "../logger";
 import { isProxyLike, onModuleInitialized } from "../metro";
 import { tracked } from "../metro/hook";
 import { isHexColor, makePalette, type Palette, PRESETS, type PresetName, TOKEN_MAP } from "./colors";
+import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext } from "./gradient";
 
-export interface ThemeSettings {
+/** グラデーション中は、背景の色を置き換えない（Discord が背景を透かしてグラデーションを見せるため） */
+const BACKGROUND_KEYS = new Set<keyof Palette>(["bg0", "bg1", "bg2", "bg3", "bg4", "float", "input", "hover"]);
+
+export interface ThemeSettings extends GradientSettings {
     /** プリセット名、custom（自分で選んだ色）、discord（Discord の色のまま） */
     preset: PresetName | "custom" | "discord";
     customBase: string;
@@ -26,6 +30,7 @@ export interface ThemeSettings {
 }
 
 export const THEME_DEFAULTS: ThemeSettings = {
+    ...GRADIENT_DEFAULTS,
     preset: "nexcord",
     customBase: "#0f1530",
     customAccent: "#6f86ff"
@@ -117,14 +122,24 @@ function patchResolver(holder: Record<string, any>, where: string) {
     after(holder, "resolveSemanticColor", (args, result) => {
         themeState.calls++;
         if (!themeState.sample) themeState.sample = describeDeep(args, 2).slice(0, 300) + " → " + describeDeep(result, 1);
-        if (!palette || isLightTheme(args[0])) return undefined;
         const name = tokenName(args[1]);
+        if (name && gradientActive()) {
+            noteGradientContext(args[2]);
+            const color = gradientTokenColor(name);
+            if (color) {
+                themeState.replaced++;
+                themeState.hits.add(name);
+                return color;
+            }
+        }
+        if (!palette || isLightTheme(args[0])) return undefined;
         if (!name) {
             themeState.unknown++;
             if (!themeState.unknownSample) themeState.unknownSample = describeToken(args[1]);
         }
         const key = name ? TOKEN_MAP[name] : undefined;
         if (!key) return undefined;
+        if (BACKGROUND_KEYS.has(key) && isObject(args[2]) && args[2].gradient) return undefined;
         themeState.replaced++;
         if (!themeState.hits.has(name!)) themeState.hits.add(name!);
         return palette[key];
@@ -184,6 +199,11 @@ function recordModule(path: string, exports: unknown) {
 /** テーマを組み込む。Discord の JS より先（Metro の横取りの直後）に呼ぶ */
 export function installTheme() {
     palette = currentPalette();
+    try {
+        installGradient();
+    } catch (err) {
+        log("error", "グラデーションを組み込めませんでした", err);
+    }
     let namesDone = false;
     let resolverDone = false;
     let rawDone = false;
@@ -234,6 +254,7 @@ export function themeReport() {
     const lines = [
         `テーマ: ${themeSettings().preset} / 色の名前 ${themeState.names} / 変換 ${themeState.resolver} / 呼ばれた ${themeState.calls} 回、置き換え ${themeState.replaced} 回 / 生の色 ${themeState.rawColors}`
     ];
+    lines.push(gradientReport());
     if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
     if (themeState.sample) lines.push(`  呼び出しの形: ${themeState.sample}`);
     if (themeState.unknown) lines.push(`  名前の分からなかった呼び出し: ${themeState.unknown} 回（${themeState.unknownSample}）`);
