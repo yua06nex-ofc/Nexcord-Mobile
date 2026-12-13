@@ -105,7 +105,11 @@ function LogView() {
     );
 }
 
-export function SettingsPanel(props: { onClose: () => void; }) {
+/**
+ * embedded：Discord の設定の中に入れて出す（閉じるボタンは Discord の戻るボタンに任せる）。
+ * そうでなければ全画面のパネル（復旧メニューから開くとき）。
+ */
+export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean; }) {
     const React = getReact();
     const { View, Text, ScrollView, Pressable, Switch, Linking } = getReactNative();
     useSettingsVersion();
@@ -128,9 +132,11 @@ export function SettingsPanel(props: { onClose: () => void; }) {
                     <Text style={{ color: COLORS.text, fontSize: 28, fontWeight: "800" }}>Nexcord</Text>
                     <Text style={{ color: COLORS.muted, fontSize: 13 }}>Nexcord Mobile {NEXCORD_VERSION}</Text>
                 </View>
-                <Pressable onPress={props.onClose} hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: COLORS.card }}>
-                    <Text style={{ color: COLORS.accent, fontSize: 15, fontWeight: "700" }}>閉じる</Text>
-                </Pressable>
+                {props.onClose && !props.embedded
+                    ? <Pressable onPress={props.onClose} hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: COLORS.card }}>
+                        <Text style={{ color: COLORS.accent, fontSize: 15, fontWeight: "700" }}>閉じる</Text>
+                    </Pressable>
+                    : null}
             </View>
 
             <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
@@ -149,6 +155,15 @@ export function SettingsPanel(props: { onClose: () => void; }) {
                         right={<Switch
                             value={settings.startupAnimation}
                             onValueChange={(v: boolean) => updateSettings(s => { s.startupAnimation = v; })}
+                            trackColor={{ true: COLORS.accent }}
+                        />}
+                    />
+                    <Row
+                        label="Discord の設定に Nexcord を表示"
+                        detail="Discord の「設定」の一覧のいちばん上に「Nexcord」の項目を出します。Discord の設定画面がおかしくなったときはオフにしてください。次の起動から反映されます。"
+                        right={<Switch
+                            value={settings.settingsEntry}
+                            onValueChange={(v: boolean) => updateSettings(s => { s.settingsEntry = v; })}
                             trackColor={{ true: COLORS.accent }}
                         />}
                     />
@@ -175,6 +190,7 @@ export function SettingsPanel(props: { onClose: () => void; }) {
 
                 <Section title="開発者向け">
                     <Row label="診断を表示" onPress={() => {
+                        if (!props.onClose) return panelActions.showDiagnostics?.();
                         props.onClose();
                         // 画面が閉じきる前にアラートを出すと iOS が表示を断るので、少し待つ
                         const timer = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; }).setTimeout;
@@ -191,7 +207,7 @@ export function SettingsPanel(props: { onClose: () => void; }) {
                 </Section>
 
                 <Text style={{ color: COLORS.muted, fontSize: 12, textAlign: "center", marginTop: 8 }}>
-                    iPhone を長めに振ると、いつでも復旧メニューを開けます。
+                    iPhone を長めに振ると、いつでも復旧メニューを開けます。{"\n"}復旧メニューからもこの画面を開けます。
                 </Text>
             </ScrollView>
         </View>

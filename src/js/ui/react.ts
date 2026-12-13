@@ -34,7 +34,7 @@ export function h(type: unknown, props: unknown, ...children: unknown[]) {
 /** React の Fragment は Symbol.for("react.fragment") */
 export const Fragment = Symbol.for("react.fragment");
 
-const RN_PARTS = ["View", "Text", "ScrollView", "Switch", "Pressable", "Modal", "StyleSheet", "Linking", "TextInput"] as const;
+const RN_PARTS = ["View", "Text", "ScrollView", "Switch", "Pressable", "Modal", "StyleSheet", "Linking", "TextInput", "Image"] as const;
 type RNPart = typeof RN_PARTS[number];
 export type ReactNativeLike = Record<RNPart, any>;
 
@@ -52,7 +52,7 @@ export function getReactNative(): ReactNativeLike {
             : part === "Linking" ? find(byProps("openURL", "canOpenURL"))
             : find(m => nameOf(m) === part);
     }
-    const missing = RN_PARTS.filter(p => !parts[p] && p !== "Linking" && p !== "TextInput");
+    const missing = RN_PARTS.filter(p => !parts[p] && p !== "Linking" && p !== "TextInput" && p !== "Image");
     if (missing.length) throw new Error(`React Native の部品が見つかりません: ${missing.join(", ")}`);
     return rn = parts;
 }

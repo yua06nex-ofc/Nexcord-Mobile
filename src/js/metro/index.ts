@@ -12,7 +12,7 @@
 
 import { onModuleInitialized, requireModule, tracked } from "./hook";
 
-export { hookState, installMetroHook, onModuleInitialized, requireModule } from "./hook";
+export { hookState, installMetroHook, onModuleInitialized, pathStats, requireModule } from "./hook";
 
 export interface ModuleRecord {
     publicModule?: { exports?: unknown; };
@@ -187,6 +187,24 @@ export function waitFor(filter: Filter, callback: (exports: any) => void) {
         done = true;
         off();
         callback(hit);
+    });
+    return () => { done = true; off(); };
+}
+
+/** Discord のファイルのパスのモジュールが初期化されたら callback を呼ぶ（すでにあればすぐ呼ぶ）。1 回だけ */
+export function waitForFilePath(path: string, callback: (exports: any) => void) {
+    for (const mod of tracked.values()) {
+        if (mod.filePath === path && mod.isInitialized) {
+            callback(mod.publicModule?.exports);
+            return () => { };
+        }
+    }
+    let done = false;
+    const off = onModuleInitialized(mod => {
+        if (done || mod.filePath !== path) return;
+        done = true;
+        off();
+        callback(mod.publicModule?.exports);
     });
     return () => { done = true; off(); };
 }

@@ -8,7 +8,8 @@
 // 何も書き換えず、見るだけ。
 
 import { byProps, countInitialized, find, getRegistry, hookState, isMap, nameOf, requireModule } from "./metro";
-import { defineStats, tracked } from "./metro/hook";
+import { defineStats, pathStats, tracked } from "./metro/hook";
+import { entryState } from "./ui/settingsEntry";
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
 
 declare const NEXCORD_VERSION: string;
@@ -50,7 +51,8 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("__d の横取り", `${hookState()}（呼ばれた数 ${defineStats.calls}、引数の数 ${JSON.stringify(defineStats.argCounts)}）`);
     add("4 つめ以降の引数", `${JSON.stringify(defineStats.extraArgTypes)} ${defineStats.extraArgSamples.join(" | ")}`);
     const withPath = safe(() => [...tracked.values()].filter(m => m.filePath).length, 0);
-    add("パス付きモジュール", withPath);
+    add("パス付きモジュール", `${withPath}（fileFinishedImporting: ${pathStats.tracker}）`);
+    add("設定の入口", `定義 ${entryState.config} / 一覧 ${entryState.overview}`);
 
     const reg = getRegistry();
     if (reg) {
@@ -106,11 +108,27 @@ export function collectSettingsDetails() {
     const paths = [...tracked.values()].filter(m => m.filePath && /user_settings|settings\/|Settings/.test(m.filePath));
     lines.push(`設定まわりのパス: ${paths.length} 個`);
 
+    lines.push(`設定の入口: 定義 ${entryState.config} / 一覧 ${entryState.overview}`);
+    if (entryState.sample) lines.push(`  見本の項目: ${entryState.sample}`);
+    if (entryState.outline) lines.push("  一覧の画面のあらまし:\n" + entryState.outline.split("\n").map(l => "    " + l).join("\n"));
+    const config = safe(() => find(byProps("SETTING_RENDERER_CONFIG"))?.SETTING_RENDERER_CONFIG, undefined) as Record<string, any> | undefined;
+    if (config) {
+        const keys = Object.keys(config);
+        lines.push(`  SETTING_RENDERER_CONFIG: ${keys.length} 個 [${keys.slice(0, 40).join(",")}]`);
+        const types: Record<string, number> = {};
+        for (const k of keys) {
+            const type = String(config[k]?.type);
+            types[type] = (types[type] ?? 0) + 1;
+        }
+        lines.push(`  種類: ${JSON.stringify(types)}`);
+    }
+
     const targets = /user_settings\/(core|overview)\/native\/|SettingsNavigator|SettingsOverviewScreen|SettingRenderer|settingConstants|SettingsSearch/;
-    for (const mod of paths.slice(0, 400)) {
+    let others = 0;
+    for (const mod of paths) {
         const path = mod.filePath!;
         if (!targets.test(path)) {
-            lines.push(`  ${String(mod.id)} ${path}`);
+            if (others++ < 40) lines.push(`  ${String(mod.id)} ${path}`);
             continue;
         }
         // 中身も見たいものは初期化して export を並べる

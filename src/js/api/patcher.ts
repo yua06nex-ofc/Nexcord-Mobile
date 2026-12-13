@@ -6,6 +6,7 @@
 
 // オブジェクトの関数を差し替える。同じ関数に複数のパッチを重ねられ、どの順でも外せる。
 
+import { setProperty } from "../lib/props";
 import { log } from "../logger";
 
 type AnyFn = (...args: any[]) => any;
@@ -70,13 +71,13 @@ function getState(target: any, method: string): PatchState {
     for (const key of Object.keys(state.original)) {
         try { (patched as any)[key] = (state.original as any)[key]; } catch { }
     }
-    target[method] = patched;
+    if (!setProperty(target, method, patched)) throw new TypeError(`${method} を書き換えられません`);
     return state;
 }
 
 function cleanup(target: any, method: string, state: PatchState) {
     if (state.before.size || state.after.size || state.instead.length) return;
-    if (target[method]?.[STATE] === state) target[method] = state.original;
+    if (target[method]?.[STATE] === state) setProperty(target, method, state.original);
 }
 
 /** 元の関数の前に動かす。配列を返すと引数を置き換える */

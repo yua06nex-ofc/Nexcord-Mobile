@@ -7,6 +7,12 @@
 // Discord の JS より先に動いて、Metro のモジュール定義（__d）を横取りする。
 // Metro はモジュールの一覧を外から見えない場所にしまうので、定義されるたびに自前の一覧へ写す。
 // 各モジュールの初期化（factory の実行）も包んで、初期化が終わったら知らせる。
+//
+// ファイルのパス：Discord の iOS 版は __d にパスを渡さない（引数は 3 つ）。代わりに、各モジュールの
+// 最後で importTracker の fileFinishedImporting("modules/…/X.tsx") を呼ぶ。そこを横取りして、
+// そのとき初期化中のモジュールにパスを付ける。
+
+import { setProperty } from "../lib/props";
 
 export interface TrackedModule {
     id: unknown;
@@ -34,6 +40,30 @@ const listeners = new Set<Listener>();
 export function onModuleInitialized(listener: Listener) {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
+}
+
+/** 診断用：ファイルのパスの取り方 */
+export const pathStats = {
+    tracker: "未発見" as "未発見" | "横取り済み" | "横取りできず",
+    named: 0
+};
+
+/** 初期化中のモジュール（入れ子になるので積む） */
+const initializing: TrackedModule[] = [];
+
+function hookImportTracker(exports: any) {
+    if (pathStats.tracker !== "未発見") return;
+    const original = exports.fileFinishedImporting;
+    const wrapper = function (this: unknown, ...args: unknown[]) {
+        const path = args[0];
+        const current = initializing[initializing.length - 1];
+        if (typeof path === "string" && current && !current.filePath) {
+            current.filePath = path;
+            pathStats.named++;
+        }
+        return original.apply(this, args);
+    };
+    pathStats.tracker = setProperty(exports, "fileFinishedImporting", wrapper) ? "横取り済み" : "横取りできず";
 }
 
 let state: "none" | "installed" | "late" = "none";
@@ -79,15 +109,28 @@ function wrappedDefine(this: unknown, factory: unknown, moduleId: unknown, ...re
         // Metro は factory(global, require, importDefault, importAll, module, exports, dependencyMap) の順で呼ぶ
         const moduleObject = args[4];
         if (moduleObject && typeof moduleObject === "object") record.publicModule = moduleObject as TrackedModule["publicModule"];
+        initializing.push(record);
+        let result: unknown;
         try {
-            const result = (factory as (...a: unknown[]) => unknown).apply(this, args);
-            record.isInitialized = true;
-            notify(record);
-            return result;
+            result = (factory as (...a: unknown[]) => unknown).apply(this, args);
         } catch (err) {
             record.hasError = true;
             throw err;
+        } finally {
+            initializing.pop();
         }
+        record.isInitialized = true;
+        if (pathStats.tracker === "未発見") {
+            const exports = (record.publicModule as any)?.exports;
+            const holder = typeof exports?.fileFinishedImporting === "function" ? exports
+                : typeof exports?.default?.fileFinishedImporting === "function" ? exports.default
+                : undefined;
+            if (holder) {
+                try { hookImportTracker(holder); } catch { pathStats.tracker = "横取りできず"; }
+            }
+        }
+        notify(record);
+        return result;
     };
 
     return realDefine!.call(this, wrappedFactory, moduleId, ...rest);

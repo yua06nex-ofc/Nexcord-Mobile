@@ -45,7 +45,7 @@ export function overlayState() {
 let Boundary: any;
 
 /** 子で例外が出たら何も描かないエラー境界 */
-function getBoundary() {
+export function getBoundary() {
     if (Boundary) return Boundary;
     const React = getReact() as any;
     Boundary = class NexcordErrorBoundary extends React.Component {

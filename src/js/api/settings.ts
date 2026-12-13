@@ -24,13 +24,16 @@ export interface Settings {
     showDiagnosticsOnUpdate: boolean;
     /** 起動アニメーションを出すか（NexcordTweak の Startup.m が読む） */
     startupAnimation: boolean;
+    /** Discord の設定の一覧に「Nexcord」を出すか */
+    settingsEntry: boolean;
     [key: string]: unknown;
 }
 
 const DEFAULTS: Settings = {
     plugins: {},
     showDiagnosticsOnUpdate: true,
-    startupAnimation: true
+    startupAnimation: true,
+    settingsEntry: true
 };
 
 interface SettingsManager {
