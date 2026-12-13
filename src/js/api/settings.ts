@@ -22,12 +22,15 @@ export interface Settings {
     plugins: Record<string, PluginSettings>;
     /** 新しい nexcord.js の最初の起動で診断を出すか */
     showDiagnosticsOnUpdate: boolean;
+    /** 起動アニメーションを出すか（NexcordTweak の Startup.m が読む） */
+    startupAnimation: boolean;
     [key: string]: unknown;
 }
 
 const DEFAULTS: Settings = {
     plugins: {},
-    showDiagnosticsOnUpdate: true
+    showDiagnosticsOnUpdate: true,
+    startupAnimation: true
 };
 
 interface SettingsManager {

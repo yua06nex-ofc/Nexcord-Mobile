@@ -56,6 +56,12 @@ void NXStatusSet(NSString *key, NSString *value);
 NSString *NXStatusGet(NSString *key);
 NSString *NXStatusSummary(void);
 
+// 起動アニメーション（Startup.m）
+/** 起動時に 1 回呼ぶ。設定でオフ、または「視差効果を減らす」がオンなら何もしない */
+void NXStartupBegin(void);
+/** 起動の進み具合を伝える。@"bundleLoaded"（Discord の JS を読み終えた）/ @"ready" */
+void NXStartupSetStage(NSString *stage);
+
 // 復旧メニュー（Menu.m）
 void NXShowRecoveryMenu(void);
 void NXReloadApp(void);

@@ -144,6 +144,15 @@ export function SettingsPanel(props: { onClose: () => void; }) {
 
                 <Section title="Nexcord の設定">
                     <Row
+                        label="起動アニメーションを表示する"
+                        detail="Discord を起動したときに、Nexcord の起動アニメーションと読み込みの状況を表示します。「視差効果を減らす」がオンのときは表示しません。次の起動から反映されます。"
+                        right={<Switch
+                            value={settings.startupAnimation}
+                            onValueChange={(v: boolean) => updateSettings(s => { s.startupAnimation = v; })}
+                            trackColor={{ true: COLORS.accent }}
+                        />}
+                    />
+                    <Row
                         label="更新後に診断を表示"
                         detail="新しい nexcord.js で最初に起動したとき、診断を表示します。"
                         last

@@ -59,6 +59,7 @@ static char kInjectedKey;
 static NSInteger gBundlesScheduled;
 static NSInteger gBundlesLoaded;
 static NSInteger gScriptBundleIndex;
+static NSInteger gMainBundleIndex;
 
 static void ScheduleHealthyMark(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kHealthyAfter * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -127,7 +128,7 @@ static NSData *BuildScript(NSString *path) {
         %orig(MakeSource(@"nexcord.js", script));
     }
 
-    @synchronized ([NXScriptSource class]) { gBundlesScheduled++; }
+    @synchronized ([NXScriptSource class]) { gMainBundleIndex = ++gBundlesScheduled; }
     %orig;
 
     if (script) {
@@ -213,7 +214,14 @@ static NSData *BuildScript(NSString *path) {
             expected = gScriptBundleIndex;
         }
         if (expected && loaded >= expected && [NXStatusGet(@"script") isEqualToString:@"queued"]) NXStatusSet(@"script", @"done");
+        if (gMainBundleIndex && loaded == gMainBundleIndex) NXStartupSetStage(@"bundleLoaded");
     }];
+    // 旧方式（RCTCxxBridge）では JS を読み終えるとこちらが来る
+    [[NSNotificationCenter defaultCenter] addObserverForName:@"RCTJavaScriptDidLoadNotification" object:nil queue:nil usingBlock:^(NSNotification *note) {
+        NXStartupSetStage(@"bundleLoaded");
+    }];
+
+    NXStartupBegin();
 
     %init;
 }
