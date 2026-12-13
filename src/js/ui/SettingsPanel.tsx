@@ -125,21 +125,27 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
         setNotice(copyToClipboard(report) ? `診断をコピーしました（${report.length} 文字）` : "コピーできませんでした");
     };
 
+    // Discord の設定の中では、見出しも一緒にスクロールさせる（Discord の上の帯と重ならないように）
+    const header = (
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: props.embedded ? 4 : 20, paddingTop: props.embedded ? 4 : 20, paddingBottom: props.embedded ? 20 : 12 }}>
+            <View style={{ flex: 1 }}>
+                <Text style={{ color: COLORS.text, fontSize: 28, fontWeight: "800" }}>Nexcord</Text>
+                <Text style={{ color: COLORS.muted, fontSize: 13 }}>Nexcord Mobile {NEXCORD_VERSION}</Text>
+            </View>
+            {props.onClose && !props.embedded
+                ? <Pressable onPress={props.onClose} hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: COLORS.card }}>
+                    <Text style={{ color: COLORS.accent, fontSize: 15, fontWeight: "700" }}>閉じる</Text>
+                </Pressable>
+                : null}
+        </View>
+    );
+
     return (
         <View style={{ flex: 1, backgroundColor: COLORS.base }}>
-            <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingTop: 20, paddingBottom: 12 }}>
-                <View style={{ flex: 1 }}>
-                    <Text style={{ color: COLORS.text, fontSize: 28, fontWeight: "800" }}>Nexcord</Text>
-                    <Text style={{ color: COLORS.muted, fontSize: 13 }}>Nexcord Mobile {NEXCORD_VERSION}</Text>
-                </View>
-                {props.onClose && !props.embedded
-                    ? <Pressable onPress={props.onClose} hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: COLORS.card }}>
-                        <Text style={{ color: COLORS.accent, fontSize: 15, fontWeight: "700" }}>閉じる</Text>
-                    </Pressable>
-                    : null}
-            </View>
+            {props.embedded ? null : header}
 
             <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
+                {props.embedded ? header : null}
                 {notice ? <Text style={{ color: COLORS.accent, marginBottom: 12, marginLeft: 4 }}>{notice}</Text> : null}
 
                 <Section title="プラグイン">
@@ -207,7 +213,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                 </Section>
 
                 <Text style={{ color: COLORS.muted, fontSize: 12, textAlign: "center", marginTop: 8 }}>
-                    iPhone を長めに振ると、いつでも復旧メニューを開けます。{"\n"}復旧メニューからもこの画面を開けます。
+                    iPhone を長めに振ると、いつでも復旧メニューを開けます。{"\n"}この画面は Discord の「設定」と復旧メニューのどちらからでも開けます。
                 </Text>
             </ScrollView>
         </View>
