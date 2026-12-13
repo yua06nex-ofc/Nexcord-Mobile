@@ -41,6 +41,9 @@ export const themeState = {
     hits: new Set<string>(),
     /** 最初の呼び出しの引数の形 */
     sample: "",
+    /** 名前の分からなかった呼び出しの数と、その中身 */
+    unknown: 0,
+    unknownSample: "",
     rawColors: "未発見",
     /** 色・グラデーションまわりのモジュールの中身（グラデーションの準備のため） */
     modules: [] as string[]
@@ -72,14 +75,37 @@ function learnNames(map: Record<string, unknown>) {
     }
 }
 
-function tokenName(token: unknown): string | undefined {
+/** 色の名前のオブジェクトの中の、名前を持つ隠れた鍵（Symbol）。最初に見つけたものを使い回す */
+let nameSymbol: symbol | undefined;
+
+function hiddenName(token: Record<PropertyKey, any>): string | undefined {
+    if (nameSymbol && typeof token[nameSymbol] === "string") return token[nameSymbol];
+    for (const sym of Object.getOwnPropertySymbols(token)) {
+        if (typeof token[sym] === "string") {
+            nameSymbol = sym;
+            return token[sym];
+        }
+    }
+    for (const key of Object.getOwnPropertyNames(token)) {
+        if (/^(name|key|token)$/.test(key) && typeof token[key] === "string") return token[key];
+    }
+    return undefined;
+}
+
+export function tokenName(token: unknown): string | undefined {
     if (typeof token === "string") return tokenNames.get(token) ?? token;
     const known = tokenNames.get(token);
     if (known) return known;
-    if (isObject(token)) {
-        for (const key of ["name", "key", "token"]) if (typeof token[key] === "string") return token[key];
-    }
+    if (isObject(token)) return hiddenName(token);
     return undefined;
+}
+
+/** 診断用：見分けられなかった色の名前のオブジェクトの中身 */
+function describeToken(token: unknown) {
+    if (!isObject(token)) return typeof token;
+    const own = Object.getOwnPropertyNames(token);
+    const syms = Object.getOwnPropertySymbols(token).map(sym => `${String(sym)}=${typeof token[sym as any]}`);
+    return `名前 [${own.join(",")}] / Symbol [${syms.join(",")}]`;
 }
 
 function isLightTheme(theme: unknown) {
@@ -93,6 +119,10 @@ function patchResolver(holder: Record<string, any>, where: string) {
         if (!themeState.sample) themeState.sample = describeDeep(args, 2).slice(0, 300) + " → " + describeDeep(result, 1);
         if (!palette || isLightTheme(args[0])) return undefined;
         const name = tokenName(args[1]);
+        if (!name) {
+            themeState.unknown++;
+            if (!themeState.unknownSample) themeState.unknownSample = describeToken(args[1]);
+        }
         const key = name ? TOKEN_MAP[name] : undefined;
         if (!key) return undefined;
         themeState.replaced++;
@@ -162,6 +192,7 @@ export function installTheme() {
         if (!isObject(exports) || isProxyLike(exports)) return;
         if (!namesDone && isObject(exports.SemanticColor) && !isProxyLike(exports.SemanticColor)) {
             learnNames(exports.SemanticColor);
+            if (isObject(exports.default?.colors) && !isProxyLike(exports.default.colors)) learnNames(exports.default.colors);
             namesDone = true;
             themeState.names = `${tokenNames.size} 個`;
         }
@@ -205,10 +236,11 @@ export function themeReport() {
     ];
     if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
     if (themeState.sample) lines.push(`  呼び出しの形: ${themeState.sample}`);
+    if (themeState.unknown) lines.push(`  名前の分からなかった呼び出し: ${themeState.unknown} 回（${themeState.unknownSample}）`);
     const names = [...tokenNames.values()];
     if (names.length) {
         const bg = names.filter(n => /BACKGROUND|^BG_|CHAT|CARD|INPUT|MODAL|BRAND|NAV|HOME|SURFACE/.test(n));
-        lines.push(`  背景などの色の名前（${bg.length}）: ${bg.slice(0, 120).join(",")}`);
+        lines.push(`  背景などの色の名前（${bg.length}）: ${bg.join(",")}`);
     }
     if (themeState.modules.length) lines.push("  色まわりの部品:\n" + themeState.modules.map(l => "    " + l).join("\n"));
     return lines.join("\n");

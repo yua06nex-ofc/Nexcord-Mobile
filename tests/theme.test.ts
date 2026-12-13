@@ -76,3 +76,12 @@ test("「Discord の色のまま」なら何も変えない", { skip }, () => {
     assert.equal(tokens.default.meta.resolveSemanticColor("dark", tokens.SemanticColor.BACKGROUND_BASE_LOW), "#111111");
     assert.equal(tokens.RawColor.BRAND_500, "#5865f2");
 });
+
+test("色の名前が隠れた鍵（Symbol）にあっても見分ける（Discord 357 の形）", { skip }, () => {
+    const tokens = boot();
+    const key = Symbol("semanticColor");
+    const token = (name: string) => ({ [key]: name });
+    const resolve = tokens.default.meta.resolveSemanticColor;
+    assert.equal(resolve("darker", token("BACKGROUND_BASE_LOWEST"), {}), "#0b0f23");
+    assert.equal(resolve("darker", token("TEXT_NORMAL"), {}), "#111111");
+});

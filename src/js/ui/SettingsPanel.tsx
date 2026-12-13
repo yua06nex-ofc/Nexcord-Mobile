@@ -13,8 +13,8 @@ import { countInitialized, getRegistry } from "../metro";
 import { copyToClipboard } from "../native/modules";
 import { plugins } from "../plugins";
 import { getReact, getReactNative, h } from "./react";
-import { ThemeSection } from "./ThemeSection";
-import { PluginDetails } from "./PluginOptions";
+import { reloadDiscord, ThemeSection } from "./ThemeSection";
+import { PluginOptionList } from "./PluginOptions";
 
 declare const NEXCORD_VERSION: string;
 
@@ -76,33 +76,66 @@ function Row(props: { label: string; detail?: string; value?: string; right?: un
     );
 }
 
-function PluginRow(props: { plugin: PluginDef; last: boolean; }) {
-    const React = getReact();
+function isEnabled(plugin: PluginDef) {
+    return getSettings().plugins[plugin.name]?.enabled ?? !!plugin.enabledByDefault;
+}
+
+function setEnabled(plugin: PluginDef, value: boolean) {
+    updateSettings(s => { s.plugins[plugin.name] = { ...s.plugins[plugin.name], enabled: value }; });
+    if (value) startPlugin(plugin);
+    else stopPlugin(plugin);
+}
+
+/** プラグインの一覧の 1 行。押すとそのプラグインのページを開く */
+function PluginRow(props: { plugin: PluginDef; last: boolean; onOpen: () => void; }) {
     const { Switch, View, Text, Pressable } = getReactNative();
     const { plugin } = props;
-    const [open, setOpen] = React.useState(false);
-    const enabled = getSettings().plugins[plugin.name]?.enabled ?? !!plugin.enabledByDefault;
-    const toggle = (value: boolean) => {
-        updateSettings(s => { s.plugins[plugin.name] = { ...s.plugins[plugin.name], enabled: value }; });
-        if (value) startPlugin(plugin);
-        else stopPlugin(plugin);
-    };
-    const hasDetails = !!plugin.note || !!plugin.settings;
+    const enabled = isEnabled(plugin);
     return (
-        <View style={{ borderBottomWidth: props.last ? 0 : 1, borderBottomColor: COLORS.border }}>
-            <Row
-                label={plugin.name + (plugin.highRisk ? "（注意）" : "")}
-                detail={plugin.description + (enabled && !isRunning(plugin.name) ? "\n動いていません（ログを確認してください）" : "")}
-                last
-                onPress={hasDetails ? () => setOpen(!open) : undefined}
-                right={<Switch value={enabled} onValueChange={toggle} trackColor={{ true: COLORS.accent }} />}
-            />
-            {hasDetails && !open ? (
-                <Pressable onPress={() => setOpen(true)}>
-                    <Text style={{ color: COLORS.accent, fontSize: 13, paddingHorizontal: 16, paddingBottom: 10, marginTop: -6 }}>{plugin.settings ? "設定を開く" : "詳しく"}</Text>
-                </Pressable>
+        <Pressable onPress={props.onOpen} style={({ pressed }: { pressed: boolean; }) => ({ opacity: pressed ? 0.6 : 1 })}>
+            <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 16, paddingRight: 12, paddingVertical: 12, minHeight: 60, borderBottomWidth: props.last ? 0 : 1, borderBottomColor: COLORS.border }}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: "600" }}>{plugin.name}{plugin.highRisk ? "（注意）" : ""}</Text>
+                    <Text numberOfLines={2} style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>{plugin.description}</Text>
+                    {enabled && !isRunning(plugin.name) ? <Text style={{ color: COLORS.danger, fontSize: 12, marginTop: 2 }}>動いていません（ログを確認してください）</Text> : null}
+                </View>
+                <Switch value={enabled} onValueChange={(v: boolean) => setEnabled(plugin, v)} trackColor={{ true: COLORS.accent }} />
+                <Text style={{ color: COLORS.muted, fontSize: 22, marginLeft: 10 }}>›</Text>
+            </View>
+        </Pressable>
+    );
+}
+
+/** プラグインごとのページ：説明・オンオフ・iOS 版での違い・設定項目 */
+function PluginPage(props: { plugin: PluginDef; onBack: () => void; }) {
+    const { View, Text, Pressable, Switch } = getReactNative();
+    const { plugin } = props;
+    const enabled = isEnabled(plugin);
+    return (
+        <View>
+            <Pressable onPress={props.onBack} hitSlop={12}>
+                <Text style={{ color: COLORS.accent, fontSize: 16, marginBottom: 12, marginLeft: 4 }}>‹ プラグインの一覧に戻る</Text>
+            </Pressable>
+            <Text style={{ color: COLORS.text, fontSize: 24, fontWeight: "800", marginLeft: 4 }}>{plugin.name}</Text>
+            <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 6, marginBottom: 16, marginLeft: 4 }}>{plugin.description}</Text>
+
+            <Section title="">
+                <Row label="このプラグインを使う" last right={<Switch value={enabled} onValueChange={(v: boolean) => setEnabled(plugin, v)} trackColor={{ true: COLORS.accent }} />} />
+            </Section>
+
+            {plugin.settings ? (
+                <Section title="設定">
+                    <PluginOptionList plugin={plugin} c={COLORS} />
+                    <View style={{ height: 6 }} />
+                </Section>
             ) : null}
-            {open ? <PluginDetails plugin={plugin} c={COLORS} /> : null}
+
+            {plugin.note ? (
+                <Section title="iOS 版での違い">
+                    <Text style={{ color: COLORS.muted, fontSize: 14, padding: 16 }}>{plugin.note}</Text>
+                </Section>
+            ) : null}
+            {plugin.highRisk ? <Text style={{ color: COLORS.danger, fontSize: 13, marginLeft: 4 }}>Discord の規約上リスクの高い機能です。自分の責任で使ってください。</Text> : null}
         </View>
     );
 }
@@ -129,6 +162,8 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
     useSettingsVersion();
     const [showLogs, setShowLogs] = React.useState(false);
     const [notice, setNotice] = React.useState("");
+    const [page, setPage] = React.useState<string | null>(null);
+    const openedPlugin = page ? plugins.find(p => p.name === page) : undefined;
 
     const native = (globalThis as { __NEXCORD_NATIVE__?: Record<string, unknown>; }).__NEXCORD_NATIVE__;
     const registry = getRegistry();
@@ -158,15 +193,18 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
         <View style={{ flex: 1, backgroundColor: COLORS.base }}>
             {props.embedded ? null : header}
 
-            <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
+            <ScrollView key={page ?? "main"} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
                 {props.embedded ? header : null}
                 {notice ? <Text style={{ color: COLORS.accent, marginBottom: 12, marginLeft: 4 }}>{notice}</Text> : null}
 
+                {openedPlugin ? <PluginPage plugin={openedPlugin} onBack={() => setPage(null)} /> : null}
+                {openedPlugin ? null : <View>
+
                 <ThemeSection c={COLORS} Section={Section} onNotice={setNotice} />
 
-                <Section title="プラグイン">
+                <Section title={`プラグイン（${plugins.filter(isEnabled).length} / ${plugins.length} 個がオン）`}>
                     {plugins.length
-                        ? plugins.map((p, i) => h(PluginRow, { key: p.name, plugin: p, last: i === plugins.length - 1 }))
+                        ? plugins.map((p, i) => h(PluginRow, { key: p.name, plugin: p, last: i === plugins.length - 1, onOpen: () => setPage(p.name) }))
                         : <Row label="まだありません" detail="Windows 版のプラグインを順に移植しています。" last />}
                 </Section>
 
@@ -188,6 +226,11 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                             onValueChange={(v: boolean) => updateSettings(s => { s.settingsEntry = v; })}
                             trackColor={{ true: COLORS.accent }}
                         />}
+                    />
+                    <Row
+                        label="Discord を再読み込み"
+                        detail="「次の起動から反映」の設定を、アプリを閉じずに反映します。"
+                        onPress={() => { if (!reloadDiscord()) setNotice("再読み込みできませんでした。Discord を開き直してください。"); }}
                     />
                     <Row
                         label="更新後に診断を表示"
@@ -229,8 +272,9 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                 </Section>
 
                 <Text style={{ color: COLORS.muted, fontSize: 12, textAlign: "center", marginTop: 8 }}>
-                    iPhone を長めに振ると、いつでも復旧メニューを開けます。{"\n"}この画面は Discord の「設定」と復旧メニューのどちらからでも開けます。
+                    iPhone を振るか、3 本の指で画面を長押しすると、いつでも復旧メニューを開けます。{"\n"}この画面は Discord の「設定」と復旧メニューのどちらからでも開けます。
                 </Text>
+                </View>}
             </ScrollView>
         </View>
     );

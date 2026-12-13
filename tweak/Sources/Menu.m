@@ -81,3 +81,34 @@ void NXShowRecoveryMenu(void) {
         [top presentViewController:menu animated:YES completion:nil];
     });
 }
+
+// 3 本の指で長押しして復旧メニューを開く。振るのが難しいときのため。
+// Discord の操作を邪魔しないよう、ほかのジェスチャーと同時に動かし、タッチも横取りしない。
+@interface NXMenuGestureTarget : NSObject <UIGestureRecognizerDelegate>
+@end
+
+@implementation NXMenuGestureTarget
+- (void)handle:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan) NXShowRecoveryMenu();
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return YES;
+}
+@end
+
+void NXAttachMenuGesture(UIWindow *window) {
+    static NXMenuGestureTarget *target;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ target = [NXMenuGestureTarget new]; });
+    for (UIGestureRecognizer *g in window.gestureRecognizers) {
+        if (g.delegate == target) return;
+    }
+    UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:target action:@selector(handle:)];
+    press.numberOfTouchesRequired = 3;
+    press.minimumPressDuration = 0.8;
+    press.cancelsTouchesInView = NO;
+    press.delaysTouchesBegan = NO;
+    press.delaysTouchesEnded = NO;
+    press.delegate = target;
+    [window addGestureRecognizer:press];
+}

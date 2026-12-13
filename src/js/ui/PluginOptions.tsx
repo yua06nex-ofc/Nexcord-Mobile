@@ -59,38 +59,40 @@ function OptionRow(props: { def: OptionDef; value: unknown; onChange: (value: un
                 autoCorrect={false}
                 placeholder={def.type === "string" ? def.placeholder : undefined}
                 placeholderTextColor={c.muted}
-                onChangeText={(value: string) => {
-                    setText(value);
+                onChangeText={setText}
+                // 1 文字ごとに保存すると重いので、入力を終えたときに保存する
+                onEndEditing={() => {
                     if (def.type === "number") {
-                        const n = Number(value);
-                        if (value.trim() && Number.isFinite(n)) props.onChange(n);
-                    } else props.onChange(value);
+                        const n = Number(text);
+                        if (text.trim() && Number.isFinite(n)) props.onChange(n);
+                        else setText(String(props.value ?? ""));
+                    } else if (text !== props.value) props.onChange(text);
                 }}
+                returnKeyType="done"
                 style={{ color: c.text, fontSize: 15, marginTop: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: c.border }}
             /> : <Text style={{ color: c.muted }}>{String(props.value)}</Text>}
         </View>
     );
 }
 
-/** プラグインの説明の続きと設定項目 */
-export function PluginDetails(props: { plugin: PluginDef; c: Colors; }) {
+/** プラグインの設定項目（なければ何も出さない） */
+export function PluginOptionList(props: { plugin: PluginDef; c: Colors; }) {
     const React = getReact();
-    const { View, Text } = getReactNative();
+    const { View } = getReactNative();
     const { plugin, c } = props;
     const options = plugin.settings;
     const [, rerender] = React.useState(0);
-
+    if (!options) return null;
     return (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-            {plugin.note ? <Text style={{ color: c.muted, fontSize: 12, marginBottom: 8 }}>iOS 版の違い：{plugin.note}</Text> : null}
-            {options ? Object.entries(options.defs as Record<string, OptionDef>).map(([key, def]) => h(OptionRow, {
+        <View style={{ paddingHorizontal: 16 }}>
+            {Object.entries(options.defs as Record<string, OptionDef>).map(([key, def]) => h(OptionRow, {
                 key, def, c,
                 value: (options.store as Record<string, unknown>)[key],
                 onChange: (value: unknown) => {
                     (options.store as Record<string, unknown>)[key] = value;
                     rerender(n => n + 1);
                 }
-            })) : null}
+            }))}
         </View>
     );
 }

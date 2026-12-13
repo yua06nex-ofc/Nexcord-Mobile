@@ -15,16 +15,21 @@ import { getReact, getReactNative, h } from "./react";
 
 interface Colors { base: string; card: string; border: string; accent: string; text: string; muted: string; }
 
-/** Discord を再読み込みする。できなければ false */
+/**
+ * Discord を再読み込みする。できなければ false。
+ * 公開版の Discord では DevSettings.reload が効かないので、Discord 自身の更新の仕組み（BundleUpdaterManager）を先に使う。
+ */
 export function reloadDiscord() {
-    const dev = getNativeModule("DevSettings")?.module as { reload?: (reason?: string) => void; } | undefined;
-    if (typeof dev?.reload !== "function") return false;
-    try {
-        dev.reload("Nexcord のテーマを反映");
-        return true;
-    } catch {
-        return false;
+    for (const [name, method] of [["BundleUpdaterManager", "reload"], ["DevSettings", "reload"]] as const) {
+        const mod = getNativeModule(name)?.module as Record<string, unknown> | undefined;
+        const fn = mod?.[method];
+        if (typeof fn !== "function") continue;
+        try {
+            fn.call(mod, "Nexcord の設定を反映");
+            return true;
+        } catch { }
     }
+    return false;
 }
 
 function setTheme(patch: Partial<ThemeSettings>) {

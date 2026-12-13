@@ -6,6 +6,8 @@
 
 #import <Foundation/Foundation.h>
 
+@class UIWindow;
+
 #define NX_DISCORD_BUNDLE_ID @"com.hammerandchisel.discord"
 #define NX_UPDATE_URL @"https://github.com/yua06nex-ofc/Nexcord-Mobile/releases/latest/download/nexcord.js"
 
@@ -65,3 +67,5 @@ void NXStartupSetStage(NSString *stage);
 // 復旧メニュー（Menu.m）
 void NXShowRecoveryMenu(void);
 void NXReloadApp(void);
+/** 3 本の指の長押しで復旧メニューを開けるようにする（窓ごとに 1 回） */
+void NXAttachMenuGesture(UIWindow *window);

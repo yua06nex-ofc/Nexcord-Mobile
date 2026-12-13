@@ -178,16 +178,18 @@ static NSData *BuildScript(NSString *path) {
 }
 
 - (void)motionEnded:(UIEventSubtype)motion withEvent:(UIEvent *)event {
+    // 振ったら開く。以前は 0.5 秒以上振ったときだけにしていたが、開きにくかったので条件を外した
     if (motion == UIEventSubtypeMotionShake && gShakeStarted) {
-        // 少し長めに振ったときだけ開く（Discord 本体の「振って報告」と区別する）
-        NSTimeInterval length = -[gShakeStarted timeIntervalSinceNow];
         gShakeStarted = nil;
-        if (length >= 0.5) {
-            NXShowRecoveryMenu();
-            return;
-        }
+        NXShowRecoveryMenu();
+        return;
     }
     %orig;
+}
+
+- (void)becomeKeyWindow {
+    %orig;
+    NXAttachMenuGesture(self);
 }
 
 %end
