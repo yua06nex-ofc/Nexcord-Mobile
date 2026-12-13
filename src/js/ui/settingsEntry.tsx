@@ -26,7 +26,7 @@ const TITLE = "Nexcord";
 const OVERVIEW_PATH = "modules/user_settings/overview/native/SettingsOverviewScreen.tsx";
 const CONFIG_PATH = "modules/user_settings/core/native/SettingsRendererConfig.tsx";
 /** 中身を診断に残す、設定画面まわりのファイル */
-const PROBE_PATHS = /^modules\/(settings\/native\/renderer|user_settings\/(core|overview)\/native)\//;
+const PROBE_PATHS = /^modules\/(settings\/native\/|user_settings\/(core|overview|defs)\/native\/)/;
 
 /** 診断用 */
 export const entryState = {
@@ -215,15 +215,30 @@ function patchOverview(exports: any) {
 }
 
 /** Discord の設定に Nexcord の入口を作る。Discord の JS より先（Metro の横取りの直後）に呼ぶ */
+/** オブジェクトの持ち物（自分のものと、クラスのメソッド）の名前 */
+function memberNames(value: any) {
+    const names = new Set<string>(Object.keys(value));
+    let proto = Object.getPrototypeOf(value);
+    for (let depth = 0; proto && proto !== Object.prototype && depth < 3; depth++, proto = Object.getPrototypeOf(proto)) {
+        for (const name of Object.getOwnPropertyNames(proto)) if (name !== "constructor") names.add(name + "()");
+    }
+    return [...names];
+}
+
 function describeExports(exports: any) {
     if (!isObject(exports) && typeof exports !== "function") return typeof exports;
     const keys = Object.keys(exports).slice(0, 25);
-    return `[${keys.map(k => `${k}:${nameOf(exports[k]) ?? typeof exports[k]}`).join(",")}]`;
+    let text = `[${keys.map(k => `${k}:${nameOf(exports[k]) ?? typeof exports[k]}`).join(",")}]`;
+    // default がオブジェクト（シングルトンのクラスなど）なら、中も 1 段だけ見る
+    if (isObject(exports.default) && !("props" in exports.default)) {
+        text += ` default{${memberNames(exports.default).slice(0, 30).join(",")}}`;
+    }
+    return text;
 }
 
 /** 診断用：設定画面まわりのモジュールの中身を、初期化されたときに記録する */
 function recordModule(path: string, exports: any) {
-    if (entryState.modules.length >= 60) return;
+    if (entryState.modules.length >= 80) return;
     let line = `${path.replace(/^modules\//, "")} → ${describeExports(exports)}`;
     // 種類の一覧（NodeType など）は値も残す
     for (const key of ["NodeType", "ListItemType"]) {
@@ -251,7 +266,7 @@ export function installSettingsEntry() {
     const offProbe = onModuleInitialized(mod => {
         if (!mod.filePath || !PROBE_PATHS.test(mod.filePath)) return;
         try { recordModule(mod.filePath, mod.publicModule?.exports); } catch { }
-        if (entryState.modules.length >= 60) offProbe();
+        if (entryState.modules.length >= 80) offProbe();
     });
 
     // 一覧の画面は、パス（取れれば）か関数の名前で見つける
