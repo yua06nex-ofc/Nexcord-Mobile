@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { gradientColorsFor, GRADIENT_DEFAULTS, rewritePreset } from "../src/js/theme/gradient";
+import { colorAt, gradientColorsFor, GRADIENT_DEFAULTS, resample, rewritePreset } from "../src/js/theme/gradient";
 
 const DIST = new URL("../dist/nexcord.js", import.meta.url);
 
@@ -50,7 +50,17 @@ __d(function (g, r, i, a, module, exports) {
     exports.unsubscribe = function () {};
     exports._actionHandlers = {};
 }, 40, []);
-__r(20); __r(30); __r(40);
+__d(function (g, r, i, a, module, exports) {
+    exports.default = { current: null, gradientPreset: function () { return this.current; }, getLinearGradient: function () { return { colors: ["#000000", "#010101"], angle: 10 }; } };
+    r(10).fileFinishedImporting("modules/client_themes/ClientThemesBackgroundStore.tsx");
+}, 50, [10]);
+__d(function (g, r, i, a, module, exports) {
+    exports.getGradientHexColors = function () { return ["#000000", "#010101", "#020202", "#030303"]; };
+    exports.getGradientAngle = function () { return 169; };
+    exports.colorToHex = function (c) { return "#123456"; };
+    r(10).fileFinishedImporting("modules/client_themes/native/ClientThemesUtils.tsx");
+}, 60, [10]);
+__r(20); __r(30); __r(40); __r(50); __r(60);
 `;
 
 function boot(theme: Record<string, unknown>) {
@@ -77,6 +87,12 @@ test("グラデーションの色はプリセットと自分の色から選ば�
     assert.deepEqual(gradientColorsFor({ ...GRADIENT_DEFAULTS, gradientPreset: "custom", gradientCustom: ["#000000"] }), ["#38c8f0", "#a66bff"], "1 色だけなら既定に戻す");
 });
 
+test("Nexcord の色を Discord の数にそろえる", () => {
+    assert.equal(colorAt(["#000000", "#ffffff"], 50), "#808080");
+    assert.deepEqual(resample(["#000000", "#ffffff"], 3), ["#000000", "#808080", "#ffffff"]);
+    assert.deepEqual(resample(["#000000", "#808080", "#ffffff"], 2), ["#000000", "#ffffff"]);
+});
+
 test("借りたプリセットは色の数・向き・区切りを書き換える", () => {
     const preset = { id: 1, angle: 10, colors: [3, 2, 1].map(n => ({ token: `BG_GRADIENT_AURORA_${n}`, stop: 0 })) };
     rewritePreset(preset, ["#111111", "#222222"], 90);
@@ -90,6 +106,16 @@ test("オンにすると Aurora を書き換えて、Discord に切り替えを�
     assert.equal(aurora.angle, 45);
     assert.equal(aurora.colors.length, 3);
     assert.equal(JSON.stringify(ctx.dispatched.map((a: any) => [a.type, a.presetId])), JSON.stringify([["UPDATE_BACKGROUND_GRADIENT_PRESET", 12]]));
+
+    const store = vm.runInContext("__r(50).default", ctx);
+    assert.equal(store.gradientPreset().id, 12, "Discord が戻していても、借りたプリセットを返す");
+    assert.equal(ctx.dispatched.length, 2, "戻されたのを見つけて流し直す");
+    assert.equal(JSON.stringify(store.getLinearGradient()), JSON.stringify({ colors: ["#ffb15a", "#8a4dff"], angle: 45 }));
+    const utils = vm.runInContext("__r(60)", ctx);
+    assert.equal(utils.getGradientHexColors().length, 4);
+    assert.equal(utils.getGradientHexColors()[0], "#ffb15a");
+    assert.equal(utils.getGradientAngle(), 45);
+    assert.equal(utils.colorToHex("x"), "#123456", "色の変換そのものは変えない");
 
     const resolve = (name: string, context: unknown) => tokens.default.internal.resolveSemanticColor("darker", tokens.tokenFor(name), context);
     assert.equal(resolve("BG_GRADIENT_AURORA_2", {}), "#ff5e8a");

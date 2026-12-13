@@ -11,11 +11,12 @@
 // UPDATE_BACKGROUND_GRADIENT_PRESET を流して、このプリセットを使わせる。
 // 流すのはこの iPhone の中だけの操作で、アカウントの設定は変えない。
 
+import { after, instead } from "../api/patcher";
 import { getSettings, updateSettings } from "../api/settings";
 import { describeDeep, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { byProps, isProxyLike, waitFor, waitForFilePath } from "../metro";
-import { GRADIENT_PRESETS, type GradientPresetName, isHexColor } from "./colors";
+import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, toHex } from "./colors";
 
 const CONSTANTS_PATH = "modules/client_themes/ClientThemesConstants.tsx";
 const BORROWED = /^BG_GRADIENT_AURORA_(\d)$/;
@@ -41,12 +42,21 @@ export const gradientState = {
     presetId: undefined as number | undefined,
     original: "",
     dispatched: 0,
+    /** Discord が戻したのを見つけて、流し直した回数 */
+    restored: 0,
     /** 色の変換に届いた、グラデーション中の補足（3 つめの引数）の形 */
     contextSample: ""
 };
 
 /** いま使うグラデーションの色（オフなら null） */
 let activeColors: string[] | null = null;
+let activeAngle = 135;
+let borrowed: Preset | undefined;
+let redispatch: (() => void) | undefined;
+
+/** 診断用：Discord のグラデーションの計算の呼ばれ方（関数ごとに最初の 2 回） */
+export const gradientCalls: string[] = [];
+const callCounts = new Map<string, number>();
 
 export function gradientColorsFor(settings: GradientSettings): string[] {
     const list = settings.gradientPreset === "custom"
@@ -109,7 +119,9 @@ export function installGradient() {
         return;
     }
     activeColors = gradientColorsFor(settings);
+    activeAngle = settings.gradientAngle;
     gradientState.status = "Discord の部品を待っています";
+    watchGradientModules();
 
     waitForFilePath(CONSTANTS_PATH, constants => {
         try {
@@ -120,6 +132,7 @@ export function installGradient() {
             }
             gradientState.original = describeDeep({ id: preset.id, colors: preset.colors, angle: preset.angle }, 3).slice(0, 300);
             rewritePreset(preset, activeColors!, settings.gradientAngle);
+            borrowed = preset;
             gradientState.presetId = preset.id;
             gradientState.status = "プリセットを書き換えました";
             applyWhenReady(preset.id);
@@ -153,6 +166,15 @@ function applyWhenReady(presetId: number) {
             gradientState.dispatched++;
             gradientState.status = `適用しました（プリセット ${presetId}）`;
         };
+        // Discord が別のプリセットに戻したら、もう一度流す（3 秒に 1 回まで、全部で 30 回まで）
+        let last = 0;
+        redispatch = () => {
+            const now = Date.now();
+            if (now - last < 3000 || gradientState.dispatched >= 30) return;
+            last = now;
+            gradientState.restored++;
+            setTimeoutSafe(apply, 0);
+        };
         // ログインの処理が終わるとアカウントの設定で上書きされることがあるので、そのあとにもう一度流す
         const onOpen = () => {
             dispatcher.unsubscribe?.("CONNECTION_OPEN", onOpen);
@@ -183,8 +205,132 @@ function setTimeoutSafe(fn: () => void, ms: number) {
 
 /** 診断用の 1 行 */
 export function gradientReport() {
-    const lines = [`グラデーション: ${gradientState.status} / 流した回数 ${gradientState.dispatched}`];
+    const lines = [`グラデーション: ${gradientState.status} / 流した回数 ${gradientState.dispatched}（戻されて流し直し ${gradientState.restored}）`];
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
     if (gradientState.contextSample) lines.push(`  グラデーション中の補足: ${gradientState.contextSample}`);
+    if (gradientCalls.length) lines.push("  Discord のグラデーションの計算:\n" + gradientCalls.map(l => "    " + l).join("\n"));
     return lines.join("\n");
+}
+
+// ---- Discord のグラデーションの計算を押さえる ----
+// プリセットの色の名前を変換するだけでは色が変わらなかった（v0.0.15 の実機）。Discord は別の道で
+// 色を作っているので、グラデーションの色・向きを返す関数を包んで、Nexcord の色・向きに置き換える。
+
+const STORE_PATH = "modules/client_themes/ClientThemesBackgroundStore.tsx";
+const UTIL_PATHS = [
+    "modules/client_themes/native/ClientThemesUtils.tsx",
+    "modules/client_themes/ClientThemesUtils.tsx",
+    "modules/client_themes/native/MobileThemesUtils.tsx",
+    "modules/client_themes/native/ClientThemesOverrides.tsx",
+    "modules/client_themes/native/useColorThemeBackground.tsx"
+];
+const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(.*\))$/i;
+
+function parseColor(value: string): number[] | null {
+    if (/^#[0-9a-f]{6}/i.test(value)) {
+        const n = parseInt(value.slice(1, 7), 16);
+        return [n >> 16 & 255, n >> 8 & 255, n & 255];
+    }
+    return null;
+}
+
+/** 0〜100 の位置での Nexcord の色 */
+export function colorAt(colors: string[], percent: number) {
+    const p = Math.min(100, Math.max(0, percent)) / 100 * (colors.length - 1);
+    const i = Math.min(colors.length - 2, Math.floor(p));
+    const a = parseColor(colors[i]), b = parseColor(colors[i + 1]);
+    if (!a || !b) return colors[Math.round(p)];
+    const t = p - i;
+    return toHex(a.map((v, k) => v + (b[k] - v) * t));
+}
+
+/** Nexcord の色を、Discord が返した数にそろえる */
+export function resample(colors: string[], count: number) {
+    if (count === colors.length) return [...colors];
+    return Array.from({ length: count }, (_, i) => colorAt(colors, count === 1 ? 0 : i / (count - 1) * 100));
+}
+
+function isColorList(value: unknown): value is string[] {
+    return Array.isArray(value) && value.length >= 2 && value.every(v => typeof v === "string" && COLOR_RE.test(v));
+}
+
+/** Discord の返した値のうち、グラデーションの色・向きを Nexcord のものにする。変えなければ undefined */
+export function replaceGradientValue(fnName: string, args: unknown[], result: unknown): unknown {
+    if (!activeColors) return undefined;
+    if (isColorList(result)) return resample(activeColors, result.length);
+    if (typeof result === "number" && /angle/i.test(fnName)) return activeAngle;
+    if (typeof result === "string" && COLOR_RE.test(result) && /percentage/i.test(fnName)) {
+        const percent = args.find(a => typeof a === "number" && a >= 0 && a <= 100) as number | undefined;
+        return percent === undefined ? undefined : colorAt(activeColors, percent);
+    }
+    if (isObject(result) && !Array.isArray(result)) {
+        let changed = false;
+        const copy: Record<string, unknown> = { ...result };
+        if (isColorList(copy.colors)) { copy.colors = resample(activeColors, copy.colors.length); changed = true; }
+        if (typeof copy.angle === "number") { copy.angle = activeAngle; changed = true; }
+        return changed ? copy : undefined;
+    }
+    return undefined;
+}
+
+function record(where: string, args: unknown[], result: unknown, replaced: unknown) {
+    const n = callCounts.get(where) ?? 0;
+    if (n >= 2 || gradientCalls.length >= 60) return;
+    callCounts.set(where, n + 1);
+    const text = `${where}(${describeDeep(args, 2).slice(1, -1)}) → ${describeDeep(result, 2)}${replaced !== undefined ? " ⇒ 置き換え" : ""}`;
+    gradientCalls.push(text.slice(0, 400));
+}
+
+function wrapUtils(path: string, exports: Record<string, any>) {
+    const short = path.replace(/^modules\/client_themes\//, "");
+    for (const key of Object.keys(exports)) {
+        // フック（use〜）と部品（大文字）は包まない
+        if (typeof exports[key] !== "function" || /^use|^[A-Z]/.test(key)) continue;
+        try {
+            after(exports, key, (args, result) => {
+                const replaced = replaceGradientValue(key, args, result);
+                record(`${short}.${key}`, args, result, replaced);
+                return replaced;
+            });
+        } catch { }
+    }
+}
+
+function wrapStore(store: Record<string, any>) {
+    if (typeof store.gradientPreset === "function") {
+        instead(store, "gradientPreset", (args, original) => {
+            const result = original(...args);
+            record("Store.gradientPreset", args, isObject(result) ? { id: result.id, angle: result.angle } : result, undefined);
+            if (!activeColors || !borrowed) return result;
+            // Discord が別のもの（または無し）に戻していたら、借りたプリセットを返し、もう一度流す
+            if (!isObject(result) || result.id !== borrowed.id) {
+                redispatch?.();
+                return borrowed;
+            }
+            return result;
+        });
+    }
+    if (typeof store.getLinearGradient === "function") {
+        after(store, "getLinearGradient", (args, result) => {
+            const replaced = replaceGradientValue("getLinearGradient", args, result);
+            record("Store.getLinearGradient", args, result, replaced);
+            return replaced;
+        });
+    }
+}
+
+function watchGradientModules() {
+    for (const path of UTIL_PATHS) {
+        waitForFilePath(path, exports => {
+            if (isObject(exports) && !isProxyLike(exports)) {
+                try { wrapUtils(path, exports); } catch (err) { log("warn", "グラデーションの計算を包めませんでした", err); }
+            }
+        });
+    }
+    waitForFilePath(STORE_PATH, exports => {
+        const store = isObject(exports) ? exports.default : undefined;
+        if (isObject(store) && !isProxyLike(store)) {
+            try { wrapStore(store); } catch (err) { log("warn", "グラデーションの保存場所を包めませんでした", err); }
+        }
+    });
 }
