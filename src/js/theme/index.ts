@@ -1,0 +1,215 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Nexus Inc. NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// Nexcord テーマ（Windows 版の NexcordTheme）の iOS 版。
+// iOS の Discord は CSS を使わず、色の名前（BACKGROUND_BASE_LOW など）を resolveSemanticColor で
+// 実際の色に直して描いている。その関数を包んで、Nexcord のパレットの色を返す。
+// 明るいテーマ（ライト）のときは何もしない（Windows 版も暗いテーマ用の色だけを持つ）。
+// Discord が見つからない・形が違うときは何もせず、診断に様子を残す。
+
+import { after } from "../api/patcher";
+import { getSettings } from "../api/settings";
+import { describeDeep, describeExports, isObject } from "../lib/describe";
+import { log } from "../logger";
+import { isProxyLike, onModuleInitialized } from "../metro";
+import { tracked } from "../metro/hook";
+import { isHexColor, makePalette, type Palette, PRESETS, type PresetName, TOKEN_MAP } from "./colors";
+
+export interface ThemeSettings {
+    /** プリセット名、custom（自分で選んだ色）、discord（Discord の色のまま） */
+    preset: PresetName | "custom" | "discord";
+    customBase: string;
+    customAccent: string;
+}
+
+export const THEME_DEFAULTS: ThemeSettings = {
+    preset: "nexcord",
+    customBase: "#0f1530",
+    customAccent: "#6f86ff"
+};
+
+/** 診断用 */
+export const themeState = {
+    names: "未発見",
+    resolver: "未発見",
+    calls: 0,
+    replaced: 0,
+    /** 置き換えた色の名前（初めて置き換えたときに記録） */
+    hits: new Set<string>(),
+    /** 最初の呼び出しの引数の形 */
+    sample: "",
+    rawColors: "未発見",
+    /** 色・グラデーションまわりのモジュールの中身（グラデーションの準備のため） */
+    modules: [] as string[]
+};
+
+export function themeSettings(): ThemeSettings {
+    const saved = getSettings().theme;
+    return { ...THEME_DEFAULTS, ...(isObject(saved) ? saved : {}) } as ThemeSettings;
+}
+
+/** いまの設定のパレット。Discord の色のままにするときは null */
+export function currentPalette(): Palette | null {
+    const { preset, customBase, customAccent } = themeSettings();
+    if (preset === "discord") return null;
+    if (preset === "custom") {
+        return makePalette(isHexColor(customBase) ? customBase : PRESETS.nexcord.base, isHexColor(customAccent) ? customAccent : PRESETS.nexcord.accent);
+    }
+    const p = PRESETS[preset as PresetName] ?? PRESETS.nexcord;
+    return makePalette(p.base, p.accent);
+}
+
+let palette: Palette | null = null;
+/** 色の名前のオブジェクト → 名前 */
+const tokenNames = new Map<unknown, string>();
+
+function learnNames(map: Record<string, unknown>) {
+    for (const [name, token] of Object.entries(map)) {
+        if (token != null && (typeof token === "object" || typeof token === "string" || typeof token === "symbol")) tokenNames.set(token, name);
+    }
+}
+
+function tokenName(token: unknown): string | undefined {
+    if (typeof token === "string") return tokenNames.get(token) ?? token;
+    const known = tokenNames.get(token);
+    if (known) return known;
+    if (isObject(token)) {
+        for (const key of ["name", "key", "token"]) if (typeof token[key] === "string") return token[key];
+    }
+    return undefined;
+}
+
+function isLightTheme(theme: unknown) {
+    const name = typeof theme === "string" ? theme : isObject(theme) ? theme.theme ?? theme.name ?? theme.id : undefined;
+    return typeof name === "string" && /light/i.test(name);
+}
+
+function patchResolver(holder: Record<string, any>, where: string) {
+    after(holder, "resolveSemanticColor", (args, result) => {
+        themeState.calls++;
+        if (!themeState.sample) themeState.sample = describeDeep(args, 2).slice(0, 300) + " → " + describeDeep(result, 1);
+        if (!palette || isLightTheme(args[0])) return undefined;
+        const name = tokenName(args[1]);
+        const key = name ? TOKEN_MAP[name] : undefined;
+        if (!key) return undefined;
+        themeState.replaced++;
+        if (!themeState.hits.has(name!)) themeState.hits.add(name!);
+        return palette[key];
+    });
+    themeState.resolver = `差し替え済み（${where}）`;
+    log("info", "Discord の色を Nexcord テーマに差し替えました");
+}
+
+/** resolveSemanticColor を持つオブジェクトを、export の中から探す */
+function findResolverHolder(exports: any): [Record<string, any>, string] | undefined {
+    const candidates: [unknown, string][] = [
+        [exports, "exports"],
+        [exports?.default, "default"],
+        [exports?.default?.meta, "default.meta"],
+        [exports?.default?.internal, "default.internal"],
+        [exports?.meta, "meta"],
+        [exports?.internal, "internal"]
+    ];
+    for (const [value, where] of candidates) {
+        if (isObject(value) && !isProxyLike(value) && typeof value.resolveSemanticColor === "function") return [value, where];
+    }
+    return undefined;
+}
+
+/** ブランドの生の色（RawColor の BRAND_*）もアクセント色にそろえる */
+function patchRawColors(map: Record<string, any>) {
+    if (!palette) return;
+    let changed = 0;
+    for (const name of Object.keys(map)) {
+        if (!/^BRAND_\d+$/.test(name) || typeof map[name] !== "string") continue;
+        const step = Number(name.slice(6));
+        const color = step <= 500 ? palette.accent : step <= 560 ? palette.accentHover : palette.accentActive;
+        try {
+            map[name] = color;
+            if (map[name] === color) changed++;
+        } catch { }
+    }
+    themeState.rawColors = changed ? `BRAND を ${changed} 色差し替え` : "差し替えできず";
+}
+
+const PROBE = /client_themes\/|ThemeContextProvider|getGradientTheme|tokens\/native|useToken|SemanticColorContext|ThemedGradient|ExpressiveGradient/;
+
+function recordModule(path: string, exports: unknown) {
+    if (themeState.modules.length >= 40) return;
+    let line = `${path.replace(/^(\.\.\/discord_common\/js\/packages\/|modules\/)/, "")} → ${describeExports(exports)}`;
+    // グラデーションのプリセットらしいものは中身の形も残す
+    if (isObject(exports)) {
+        for (const key of Object.keys(exports)) {
+            if (/GRADIENT|Gradient.*Preset|PRESET/.test(key) && isObject(exports[key])) {
+                line += `\n      ${key}=${describeDeep(exports[key], 3).slice(0, 400)}`;
+            }
+        }
+    }
+    themeState.modules.push(line);
+}
+
+/** テーマを組み込む。Discord の JS より先（Metro の横取りの直後）に呼ぶ */
+export function installTheme() {
+    palette = currentPalette();
+    let namesDone = false;
+    let resolverDone = false;
+    let rawDone = false;
+
+    const inspect = (exports: any) => {
+        if (!isObject(exports) || isProxyLike(exports)) return;
+        if (!namesDone && isObject(exports.SemanticColor) && !isProxyLike(exports.SemanticColor)) {
+            learnNames(exports.SemanticColor);
+            namesDone = true;
+            themeState.names = `${tokenNames.size} 個`;
+        }
+        if (!rawDone) {
+            const raw = isObject(exports.RawColor) ? exports.RawColor : isObject(exports.unsafe_rawColors) ? exports.unsafe_rawColors : undefined;
+            if (raw && !isProxyLike(raw)) {
+                rawDone = true;
+                patchRawColors(raw);
+            }
+        }
+        if (!resolverDone) {
+            const found = findResolverHolder(exports);
+            if (found) {
+                resolverDone = true;
+                try {
+                    patchResolver(found[0], found[1]);
+                } catch (err) {
+                    themeState.resolver = "差し替えできず";
+                    log("error", "Discord の色を差し替えられませんでした", err);
+                }
+            }
+        }
+    };
+
+    // すでに初期化されたもの（ふつうはない）と、これから初期化されるもの
+    for (const mod of tracked.values()) if (mod.isInitialized) inspect(mod.publicModule?.exports);
+    const off = onModuleInitialized(mod => {
+        const exports = mod.publicModule?.exports;
+        try { inspect(exports); } catch { }
+        if (mod.filePath && PROBE.test(mod.filePath)) {
+            try { recordModule(mod.filePath, exports); } catch { }
+        }
+        if (namesDone && resolverDone && rawDone && themeState.modules.length >= 40) off();
+    });
+}
+
+/** 診断用の行 */
+export function themeReport() {
+    const lines = [
+        `テーマ: ${themeSettings().preset} / 色の名前 ${themeState.names} / 変換 ${themeState.resolver} / 呼ばれた ${themeState.calls} 回、置き換え ${themeState.replaced} 回 / 生の色 ${themeState.rawColors}`
+    ];
+    if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
+    if (themeState.sample) lines.push(`  呼び出しの形: ${themeState.sample}`);
+    const names = [...tokenNames.values()];
+    if (names.length) {
+        const bg = names.filter(n => /BACKGROUND|^BG_|CHAT|CARD|INPUT|MODAL|BRAND|NAV|HOME|SURFACE/.test(n));
+        lines.push(`  背景などの色の名前（${bg.length}）: ${bg.slice(0, 120).join(",")}`);
+    }
+    if (themeState.modules.length) lines.push("  色まわりの部品:\n" + themeState.modules.map(l => "    " + l).join("\n"));
+    return lines.join("\n");
+}

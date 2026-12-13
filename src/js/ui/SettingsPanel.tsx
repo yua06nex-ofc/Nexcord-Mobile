@@ -13,6 +13,7 @@ import { countInitialized, getRegistry } from "../metro";
 import { copyToClipboard } from "../native/modules";
 import { plugins } from "../plugins";
 import { getReact, getReactNative, h } from "./react";
+import { ThemeSection } from "./ThemeSection";
 
 declare const NEXCORD_VERSION: string;
 
@@ -147,6 +148,8 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
             <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
                 {props.embedded ? header : null}
                 {notice ? <Text style={{ color: COLORS.accent, marginBottom: 12, marginLeft: 4 }}>{notice}</Text> : null}
+
+                <ThemeSection c={COLORS} Section={Section} onNotice={setNotice} />
 
                 <Section title="プラグイン">
                     {plugins.length

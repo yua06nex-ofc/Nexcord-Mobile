@@ -10,6 +10,7 @@
 import { byProps, countInitialized, find, getRegistry, hookState, isMap, nameOf, requireModule } from "./metro";
 import { defineStats, pathStats, tracked } from "./metro/hook";
 import { entryState } from "./ui/settingsEntry";
+import { themeReport, themeState } from "./theme";
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
 
 declare const NEXCORD_VERSION: string;
@@ -53,6 +54,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     const withPath = safe(() => [...tracked.values()].filter(m => m.filePath).length, 0);
     add("パス付きモジュール", `${withPath}（fileFinishedImporting: ${pathStats.tracker}）`);
     add("設定の入口", `定義 ${entryState.config} / 一覧 ${entryState.overview}`);
+    add("テーマ", `変換 ${themeState.resolver} / 置き換え ${themeState.replaced} 回`);
 
     const reg = getRegistry();
     if (reg) {
@@ -106,6 +108,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
 export function collectSettingsDetails() {
     const lines: string[] = [];
     const paths = [...tracked.values()].filter(m => m.filePath && /user_settings|settings\/|Settings/.test(m.filePath));
+    lines.push(safe(themeReport, "テーマの様子を集められませんでした"));
     lines.push(`設定まわりのパス: ${paths.length} 個`);
 
     lines.push(`設定の入口: 定義 ${entryState.config} / 一覧 ${entryState.overview}`);

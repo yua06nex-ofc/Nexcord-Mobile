@@ -22,6 +22,7 @@ import { registerBridge } from "./native/bridge";
 import { plugins } from "./plugins";
 import { closeSettings, openSettings, patchAppRegistry } from "./ui/overlay";
 import { installSettingsEntry } from "./ui/settingsEntry";
+import { installTheme } from "./theme";
 import { panelActions } from "./ui/SettingsPanel";
 
 declare const NEXCORD_VERSION: string;
@@ -95,6 +96,13 @@ function main() {
             log("error", "AppRegistry に組み込めませんでした", err);
         }
     });
+
+    // Nexcord テーマ（Discord の色の変換を包む）。色の部品が初期化される前に仕掛ける
+    try {
+        installTheme();
+    } catch (err) {
+        log("error", "テーマを組み込めませんでした", err);
+    }
 
     // Discord の「設定」の一覧に Nexcord の入口を作る（設定でオフにできる）
     if (getSettings().settingsEntry) {
