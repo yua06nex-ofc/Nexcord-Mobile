@@ -11,6 +11,9 @@ import { byProps, countInitialized, find, getRegistry, hookState, isMap, nameOf,
 import { defineStats, pathStats, tracked } from "./metro/hook";
 import { entryState } from "./ui/settingsEntry";
 import { themeReport, themeState } from "./theme";
+import { messageEventsState } from "./api/messageEvents";
+import { isRunning } from "./api/plugins";
+import { plugins } from "./plugins";
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
 
 declare const NEXCORD_VERSION: string;
@@ -55,6 +58,8 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("パス付きモジュール", `${withPath}（fileFinishedImporting: ${pathStats.tracker}）`);
     add("設定の入口", `定義 ${entryState.config} / 一覧 ${entryState.overview}`);
     add("テーマ", `変換 ${themeState.resolver} / 置き換え ${themeState.replaced} 回`);
+    add("送信前の処理", messageEventsState.status);
+    add("動いているプラグイン", plugins.filter(p => isRunning(p.name)).map(p => p.name).join(", ") || "なし");
 
     const reg = getRegistry();
     if (reg) {

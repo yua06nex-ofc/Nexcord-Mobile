@@ -5,6 +5,22 @@
  */
 
 import type { PluginDef } from "../api/plugins";
+import ClearURLs from "./clearURLs";
+import NexcordShield from "./nexcordShield";
+import Signature from "./signature";
+import SilentTyping from "./silentTyping";
+import TalkInReverse from "./talkInReverse";
+import Unindent from "./unindent";
+import WriteUpperCase from "./writeUpperCase";
 
 // 移植したプラグインをここに並べる。順番は計画書（Nexcord リポジトリの docs/nexcord-ios.md）の段階 2・3 に従う。
-export const plugins: PluginDef[] = [];
+// Nexcord 独自のものを先に、あとは名前順。
+export const plugins: PluginDef[] = [
+    NexcordShield,
+    ClearURLs,
+    Signature,
+    SilentTyping,
+    TalkInReverse,
+    Unindent,
+    WriteUpperCase
+];

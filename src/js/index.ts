@@ -23,6 +23,7 @@ import { plugins } from "./plugins";
 import { closeSettings, openSettings, patchAppRegistry } from "./ui/overlay";
 import { installSettingsEntry } from "./ui/settingsEntry";
 import { installTheme } from "./theme";
+import { installMessageEvents } from "./api/messageEvents";
 import { panelActions } from "./ui/SettingsPanel";
 
 declare const NEXCORD_VERSION: string;
@@ -102,6 +103,13 @@ function main() {
         installTheme();
     } catch (err) {
         log("error", "テーマを組み込めませんでした", err);
+    }
+
+    // 送信・編集の直前にプラグインがメッセージを書き換えられるようにする
+    try {
+        installMessageEvents();
+    } catch (err) {
+        log("error", "メッセージの送信の処理に組み込めませんでした", err);
     }
 
     // Discord の「設定」の一覧に Nexcord の入口を作る（設定でオフにできる）

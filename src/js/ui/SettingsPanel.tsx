@@ -14,6 +14,7 @@ import { copyToClipboard } from "../native/modules";
 import { plugins } from "../plugins";
 import { getReact, getReactNative, h } from "./react";
 import { ThemeSection } from "./ThemeSection";
+import { PluginDetails } from "./PluginOptions";
 
 declare const NEXCORD_VERSION: string;
 
@@ -76,21 +77,33 @@ function Row(props: { label: string; detail?: string; value?: string; right?: un
 }
 
 function PluginRow(props: { plugin: PluginDef; last: boolean; }) {
-    const { Switch } = getReactNative();
+    const React = getReact();
+    const { Switch, View, Text, Pressable } = getReactNative();
     const { plugin } = props;
+    const [open, setOpen] = React.useState(false);
     const enabled = getSettings().plugins[plugin.name]?.enabled ?? !!plugin.enabledByDefault;
     const toggle = (value: boolean) => {
         updateSettings(s => { s.plugins[plugin.name] = { ...s.plugins[plugin.name], enabled: value }; });
         if (value) startPlugin(plugin);
         else stopPlugin(plugin);
     };
+    const hasDetails = !!plugin.note || !!plugin.settings;
     return (
-        <Row
-            label={plugin.name + (plugin.highRisk ? "（注意）" : "")}
-            detail={plugin.description + (enabled && !isRunning(plugin.name) ? "\n動いていません（ログを確認してください）" : "")}
-            last={props.last}
-            right={<Switch value={enabled} onValueChange={toggle} trackColor={{ true: COLORS.accent }} />}
-        />
+        <View style={{ borderBottomWidth: props.last ? 0 : 1, borderBottomColor: COLORS.border }}>
+            <Row
+                label={plugin.name + (plugin.highRisk ? "（注意）" : "")}
+                detail={plugin.description + (enabled && !isRunning(plugin.name) ? "\n動いていません（ログを確認してください）" : "")}
+                last
+                onPress={hasDetails ? () => setOpen(!open) : undefined}
+                right={<Switch value={enabled} onValueChange={toggle} trackColor={{ true: COLORS.accent }} />}
+            />
+            {hasDetails && !open ? (
+                <Pressable onPress={() => setOpen(true)}>
+                    <Text style={{ color: COLORS.accent, fontSize: 13, paddingHorizontal: 16, paddingBottom: 10, marginTop: -6 }}>{plugin.settings ? "設定を開く" : "詳しく"}</Text>
+                </Pressable>
+            ) : null}
+            {open ? <PluginDetails plugin={plugin} c={COLORS} /> : null}
+        </View>
     );
 }
 

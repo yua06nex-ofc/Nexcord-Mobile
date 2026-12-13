@@ -5,6 +5,7 @@
  */
 
 import { log } from "../logger";
+import type { PluginOptions } from "./options";
 
 /**
  * Windows 版の definePlugin に形をそろえたプラグイン定義。
@@ -18,11 +19,16 @@ export interface PluginDef {
     enabledByDefault?: boolean;
     /** Discord の利用規約上リスクが高い機能。HighRisk タブで警告を出す */
     highRisk?: boolean;
+    /** 設定項目（definePluginSettings で作る） */
+    settings?: PluginOptions<any>;
+    /** Windows 版にあって iOS 版では使えない部分の説明 */
+    note?: string;
     start?(): void;
     stop?(): void;
 }
 
 export function definePlugin<T extends PluginDef>(def: T): T {
+    def.settings?.bind(def.name);
     return def;
 }
 
