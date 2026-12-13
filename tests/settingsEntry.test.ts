@@ -44,14 +44,14 @@ __d(function (g, r, i, a, module, exports) {
 }, 0, [10]);
 // importTracker
 __d(function (g, r, i, a, module, exports) { exports.fileFinishedImporting = function (path) { g.__imported = (g.__imported || 0) + 1; }; }, 10, []);
-// 設定の定義
+// 設定の定義（パスは Discord 357 と同じ）
 __d(function (g, r, i, a, module, exports) {
     function AccountIcon() {}
     exports.SETTING_RENDERER_CONFIG = {
         ACCOUNT: { type: "route", title: function () { return "Account"; }, IconComponent: AccountIcon, usePredicate: function () { return true; }, screen: { route: "ACCOUNT", getComponent: function () { return function Account() {}; } } },
         THEME: { type: "toggle", title: function () { return "Theme"; }, useValue: function () { return true; } }
     };
-    r(10).fileFinishedImporting("modules/user_settings/core/native/SettingRendererConfig.tsx");
+    r(10).fileFinishedImporting("modules/user_settings/core/native/SettingsRendererConfig.tsx");
 }, 11, [10]);
 // 設定の一覧の画面（sections は使い回される配列）
 __d(function (g, r, i, a, module, exports) {
@@ -62,7 +62,10 @@ __d(function (g, r, i, a, module, exports) {
     exports.default = SettingsOverviewScreen;
     r(10).fileFinishedImporting("modules/user_settings/overview/native/SettingsOverviewScreen.tsx");
 }, 12, [0, 10]);
+// どんな名前にも値を返す Proxy（Discord の遅延読み込みの入れ物に似せたもの）。先に初期化される
+__d(function (g, r, i, a, module) { module.exports = new Proxy({}, { get: function (t, k) { return typeof k === "string" ? "lazy:" + k : undefined; } }); }, 13, []);
 __r(0);
+__r(13);
 __r(11);
 `;
 
@@ -88,7 +91,9 @@ const skip = !existsSync(DIST) && "dist/nexcord.js がありません";
 test("fileFinishedImporting からモジュールのパスが分かる", { skip }, () => {
     const { ctx, nexcord } = boot();
     assert.equal(ctx.__imported, 2, "元の fileFinishedImporting も呼ばれている");
-    assert.ok(nexcord.metro.findByFilePath("modules/user_settings/core/native/SettingRendererConfig.tsx")?.SETTING_RENDERER_CONFIG);
+    assert.ok(nexcord.metro.findByFilePath("modules/user_settings/core/native/SettingsRendererConfig.tsx")?.SETTING_RENDERER_CONFIG);
+    // 何にでも値を返す Proxy は検索に当たらない
+    assert.equal(typeof nexcord.metro.findByProps("SETTING_RENDERER_CONFIG").SETTING_RENDERER_CONFIG, "object");
     assert.equal(nexcord.metro.findByFilePath("node_modules/react/index.js")?.Fragment, Symbol.for("react.fragment"));
     assert.equal(nexcord.metro.pathStats.tracker, "横取り済み");
 });

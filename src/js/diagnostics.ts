@@ -111,6 +111,8 @@ export function collectSettingsDetails() {
     lines.push(`設定の入口: 定義 ${entryState.config} / 一覧 ${entryState.overview}`);
     if (entryState.sample) lines.push(`  見本の項目: ${entryState.sample}`);
     if (entryState.outline) lines.push("  一覧の画面のあらまし:\n" + entryState.outline.split("\n").map(l => "    " + l).join("\n"));
+    if (entryState.modules.length) lines.push("  設定画面の部品:\n" + entryState.modules.map(l => "    " + l).join("\n"));
+    else lines.push("  設定画面の部品: まだ読み込まれていない（Discord の設定を一度開いてから診断を出してください）");
     const config = safe(() => find(byProps("SETTING_RENDERER_CONFIG"))?.SETTING_RENDERER_CONFIG, undefined) as Record<string, any> | undefined;
     if (config) {
         const keys = Object.keys(config);

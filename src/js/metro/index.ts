@@ -78,8 +78,23 @@ export function setRegistryForTesting(store: RecordStore | null) {
 
 export type Filter = (exports: any) => boolean;
 
+const PROBE = "__nexcord_probe_" + Math.random().toString(36).slice(2);
+
+/**
+ * どんな名前を聞いても何かを返す Proxy（Discord の遅延読み込みや翻訳の入れ物）を見分ける。
+ * こういうものは byProps にいつでも当たってしまうので、検索から外す。
+ */
+export function isProxyLike(value: any) {
+    try {
+        return value[PROBE] !== undefined;
+    } catch {
+        return true;
+    }
+}
+
 function safeTest(filter: Filter, value: unknown) {
     if (value == null || (typeof value !== "object" && typeof value !== "function")) return false;
+    if (isProxyLike(value)) return false;
     try {
         return filter(value);
     } catch {

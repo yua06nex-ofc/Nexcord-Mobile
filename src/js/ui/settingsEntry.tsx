@@ -24,6 +24,9 @@ import { SettingsPanel } from "./SettingsPanel";
 export const ROUTE_KEY = "NEXCORD";
 const TITLE = "Nexcord";
 const OVERVIEW_PATH = "modules/user_settings/overview/native/SettingsOverviewScreen.tsx";
+const CONFIG_PATH = "modules/user_settings/core/native/SettingsRendererConfig.tsx";
+/** 中身を診断に残す、設定画面まわりのファイル */
+const PROBE_PATHS = /^modules\/(settings\/native\/renderer|user_settings\/(core|overview)\/native)\//;
 
 /** 診断用 */
 export const entryState = {
@@ -31,7 +34,9 @@ export const entryState = {
     sample: "",
     overview: "未発見",
     inserted: false,
-    outline: ""
+    outline: "",
+    /** 設定画面まわりのモジュールの export（初期化されたときに記録する） */
+    modules: [] as string[]
 };
 
 function NexcordIcon(props: { size?: unknown; }) {
@@ -88,7 +93,7 @@ export function buildEntry(sample: Record<string, any> | undefined) {
 export function addRendererConfig(exports: any) {
     const config = exports?.SETTING_RENDERER_CONFIG;
     if (!isObject(config)) {
-        entryState.config = "形が違う";
+        entryState.config = `形が違う（${typeof config}）`;
         return false;
     }
     if (config[ROUTE_KEY]) {
@@ -163,10 +168,10 @@ function sectionHasKey(section: unknown) {
 /** 2. 一覧の画面の sections に見出しを足す */
 export function insertSection(tree: unknown) {
     if (!entryState.config.startsWith("追加済み") || !getSettings().settingsEntry) return;
+    if (!entryState.outline) entryState.outline = outlineTree(tree);
     const holder = findInTree(tree, node => Array.isArray(node.props?.sections));
     if (!holder) {
         entryState.overview = "sections が見つからない";
-        if (!entryState.outline) entryState.outline = outlineTree(tree);
         return;
     }
     const sections: any[] = holder.props!.sections;
@@ -176,8 +181,7 @@ export function insertSection(tree: unknown) {
     const sample = sections.find(isObject);
     const listKey = sample && Object.keys(sample).find(k => Array.isArray(sample[k]));
     if (!sample || !listKey || sample[listKey].some((item: unknown) => typeof item !== "string")) {
-        entryState.overview = "見出しの形が違う";
-        if (!entryState.outline) entryState.outline = sample ? describeEntry(sample) : "sections が空";
+        entryState.overview = "見出しの形が違う：" + (sample ? describeEntry(sample) : "sections が空");
         return;
     }
     const labelKey = ["label", "title", "header"].find(k => typeof sample[k] === "string") ?? "label";
@@ -211,14 +215,43 @@ function patchOverview(exports: any) {
 }
 
 /** Discord の設定に Nexcord の入口を作る。Discord の JS より先（Metro の横取りの直後）に呼ぶ */
+function describeExports(exports: any) {
+    if (!isObject(exports) && typeof exports !== "function") return typeof exports;
+    const keys = Object.keys(exports).slice(0, 25);
+    return `[${keys.map(k => `${k}:${nameOf(exports[k]) ?? typeof exports[k]}`).join(",")}]`;
+}
+
+/** 診断用：設定画面まわりのモジュールの中身を、初期化されたときに記録する */
+function recordModule(path: string, exports: any) {
+    if (entryState.modules.length >= 60) return;
+    let line = `${path.replace(/^modules\//, "")} → ${describeExports(exports)}`;
+    // 種類の一覧（NodeType など）は値も残す
+    for (const key of ["NodeType", "ListItemType"]) {
+        if (isObject(exports?.[key])) line += `\n      ${key}=${JSON.stringify(exports[key]).slice(0, 300)}`;
+    }
+    entryState.modules.push(line);
+}
+
 export function installSettingsEntry() {
-    waitFor(byProps("SETTING_RENDERER_CONFIG"), exports => {
+    let configDone = false;
+    const onConfig = (exports: any) => {
+        if (configDone) return;
+        configDone = true;
         try {
             addRendererConfig(exports);
         } catch (err) {
             entryState.config = "エラー";
             log("error", "Discord の設定に Nexcord の項目を足せませんでした", err);
         }
+    };
+    // 定義はパスで探す。取れなければ名前で（Proxy は metro 側で外している）
+    waitForFilePath(CONFIG_PATH, exports => { if (exports?.SETTING_RENDERER_CONFIG) onConfig(exports); });
+    waitFor(byProps("SETTING_RENDERER_CONFIG"), onConfig);
+
+    const offProbe = onModuleInitialized(mod => {
+        if (!mod.filePath || !PROBE_PATHS.test(mod.filePath)) return;
+        try { recordModule(mod.filePath, mod.publicModule?.exports); } catch { }
+        if (entryState.modules.length >= 60) offProbe();
     });
 
     // 一覧の画面は、パス（取れれば）か関数の名前で見つける
