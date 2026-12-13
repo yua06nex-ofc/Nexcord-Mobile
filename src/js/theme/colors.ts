@@ -65,6 +65,74 @@ export function rgba(hex: string, alpha: number) {
     return `rgba(${r}, ${g}, ${b}, ${Math.round(Math.min(1, Math.max(0, alpha)) * 1000) / 1000})`;
 }
 
+/** 2 つの色の間の色（t = 0 で a、1 で b） */
+export function blend(a: string, b: string, t: number) {
+    const x = toRgb(a), y = toRgb(b);
+    return toHex(x.map((v, i) => v + (y[i] - v) * t));
+}
+
+// ---- Discord が返した色を見て変える（対応表にない名前の色のため） ----
+
+interface Parsed { rgb: [number, number, number]; alpha: number; }
+
+/** #rrggbb・#rrggbbaa・rgb()・rgba() を読む */
+export function parseColor(value: string): Parsed | undefined {
+    const v = value.trim();
+    let m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(v);
+    if (m) return { rgb: toRgb("#" + m[1]), alpha: m[2] ? parseInt(m[2], 16) / 255 : 1 };
+    m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(v);
+    if (m) return { rgb: [Number(m[1]), Number(m[2]), Number(m[3])], alpha: m[4] === undefined ? 1 : Number(m[4]) };
+    return undefined;
+}
+
+function formatColor(rgb: number[], alpha: number) {
+    if (alpha >= 1) return toHex(rgb);
+    return rgba(toHex(rgb), alpha);
+}
+
+function toHsl([r, g, b]: number[]): [number, number, number] {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    if (max === min) return [0, 0, l];
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, s, l];
+}
+
+function fromHsl([h, s, l]: number[]): number[] {
+    const k = (n: number) => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return [f(0) * 255, f(8) * 255, f(4) * 255];
+}
+
+/**
+ * 色のない暗い灰色（Discord の背景・シート・設定の行など）なら、明るさはそのままで base の色味を付ける。
+ * 当てはまらなければ undefined
+ */
+export function tintNeutral(value: string, base: string): string | undefined {
+    const c = parseColor(value);
+    if (!c) return undefined;
+    const [, s, l] = toHsl(c.rgb);
+    if (s > 0.12 || l > 0.32 || l < 0.02) return undefined;
+    const [bh, bs] = toHsl(toRgb(base));
+    return formatColor(fromHsl([bh, Math.min(bs, 0.45), l]), c.alpha);
+}
+
+/** Discord の青紫（#5865f2 のなかま）なら、アクセント色の色味にする。当てはまらなければ undefined */
+export function retintBrand(value: string, accent: string): string | undefined {
+    const c = parseColor(value);
+    if (!c) return undefined;
+    const [h, s, l] = toHsl(c.rgb);
+    if (h < 222 || h > 248 || s < 0.45 || l < 0.25 || l > 0.85) return undefined;
+    const [ah, as, al] = toHsl(toRgb(accent));
+    // #5865f2 の明るさ（0.65）を基準に、アクセント色の明るさへずらす
+    const nl = Math.min(0.92, Math.max(0.12, l + (al - 0.65)));
+    return formatColor(fromHsl([ah, as, nl]), c.alpha);
+}
+
 export interface Palette {
     bg0: string; bg1: string; bg2: string; bg3: string; bg4: string;
     float: string; input: string; hover: string;

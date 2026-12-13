@@ -28,10 +28,10 @@ const FAKE_DISCORD = `
 })(globalThis);
 __d(function (g, r, i, a, module, exports) { exports.fileFinishedImporting = function () {}; }, 10, []);
 __d(function (g, r, i, a, module, exports) {
-    var SemanticColor = { BACKGROUND_BASE_LOW: { category: "bg" }, BRAND_500: { category: "brand" }, TEXT_NORMAL: { category: "text" } };
+    var SemanticColor = { BACKGROUND_BASE_LOW: { category: "bg" }, BRAND_500: { category: "brand" }, TEXT_NORMAL: { category: "text" }, SHEET_BACKGROUND_X: { color: "#232328" }, BUTTON_X: { color: "#5865f2" }, SUCCESS_X: { color: "#23a55a" } };
     exports.SemanticColor = SemanticColor;
     exports.RawColor = { BRAND_500: "#5865f2", BRAND_560: "#4752c4", RED_400: "#f23f43" };
-    exports.default = { meta: { resolveSemanticColor: function (theme, token) { return "#111111"; } } };
+    exports.default = { meta: { resolveSemanticColor: function (theme, token) { return (token && token.color) || "#111111"; } } };
     r(10).fileFinishedImporting("../discord_common/js/packages/tokens/native.tsx");
 }, 20, [10]);
 __r(20);
@@ -62,6 +62,15 @@ test("Nexcord テーマは暗いテーマの背景とブランドの色だけを
     assert.equal(resolve("light", "BACKGROUND_BASE_LOW"), "#111111", "ライトテーマには手を出さない");
     assert.equal(tokens.RawColor.BRAND_500, "#6f86ff");
     assert.equal(tokens.RawColor.RED_400, "#f23f43");
+});
+
+test("対応表にない名前も、色の見た目で変える（灰色→色付け、青紫→アクセント）", { skip }, () => {
+    const tokens = boot({ preset: "sakura" });
+    const resolve = (name: string) => tokens.default.meta.resolveSemanticColor("darker", tokens.SemanticColor[name], {});
+    assert.equal(resolve("SHEET_BACKGROUND_X"), "#301b25", "暗い灰色に Sakura の色味を付ける");
+    assert.equal(resolve("BUTTON_X"), "#ff8db7", "Discord の青紫をアクセント色にする");
+    assert.equal(resolve("SUCCESS_X"), "#23a55a", "ほかの色はそのまま");
+    assert.equal(resolve("TEXT_NORMAL"), "#111111", "文字の色は変えない");
 });
 
 test("プリセットと自分で選んだ色が使われる", { skip }, () => {

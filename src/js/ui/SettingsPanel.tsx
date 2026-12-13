@@ -16,20 +16,14 @@ import { getReact, getReactNative, h } from "./react";
 import { reloadDiscord, ThemeSection } from "./ThemeSection";
 import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
+import { panelColors } from "../theme";
 
 declare const NEXCORD_VERSION: string;
 
 const REPO_URL = "https://github.com/yua06nex-ofc/Nexcord-Mobile";
 
-export const COLORS = {
-    base: "#0f1530",
-    card: "#18203f",
-    border: "#26305a",
-    accent: "#6f86ff",
-    text: "#f2f3f5",
-    muted: "#a3abc8",
-    danger: "#f0475a"
-};
+/** 画面の色。選んだテーマに合わせる（Discord の色のままなら Nexcord の紺）。画面を描くたびに塗り直す */
+export const COLORS = { base: "#0f1530", card: "#18203f", border: "#26305a", accent: "#6f86ff", text: "#f2f3f5", muted: "#a3abc8", danger: "#f0475a" };
 
 /** 画面のほかの場所（診断など）から呼べる操作。index.ts が入れる */
 export const panelActions: { showDiagnostics?: () => void; collectReport?: () => string; } = {};
@@ -161,6 +155,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
     const React = getReact();
     const { View, Text, ScrollView, Pressable, Switch, Linking } = getReactNative();
     useSettingsVersion();
+    Object.assign(COLORS, panelColors());
     const [showLogs, setShowLogs] = React.useState(false);
     const [notice, setNotice] = React.useState("");
     const [page, setPage] = React.useState<string | null>(null);

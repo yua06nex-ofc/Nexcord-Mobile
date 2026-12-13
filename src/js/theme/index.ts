@@ -16,7 +16,7 @@ import { describeDeep, describeExports, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { isProxyLike, onModuleInitialized } from "../metro";
 import { tracked } from "../metro/hook";
-import { isHexColor, makePalette, type Palette, PRESETS, type PresetName, TOKEN_MAP } from "./colors";
+import { blend, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, TOKEN_MAP } from "./colors";
 import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
 
 /** グラデーション中は、背景の色を置き換えない（Discord が背景を透かしてグラデーションを見せるため） */
@@ -50,6 +50,11 @@ export const themeState = {
     unknown: 0,
     unknownSample: "",
     rawColors: "未発見",
+    /** 対応表にない名前を、色の見た目で変えた回数と名前 */
+    brandTinted: 0,
+    brandNames: new Set<string>(),
+    neutralTinted: 0,
+    neutralNames: new Set<string>(),
     /** 色・グラデーションまわりのモジュールの中身（グラデーションの準備のため） */
     modules: [] as string[]
 };
@@ -145,7 +150,7 @@ function patchResolver(holder: Record<string, any>, where: string) {
             if (!themeState.unknownSample) themeState.unknownSample = describeToken(args[1]);
         }
         const key = name ? TOKEN_MAP[name] : undefined;
-        if (!key) return undefined;
+        if (!key) return byLook(name, result);
         if (BACKGROUND_KEYS.has(key) && isObject(args[2]) && args[2].gradient) return undefined;
         themeState.replaced++;
         if (!themeState.hits.has(name!)) themeState.hits.add(name!);
@@ -153,6 +158,38 @@ function patchResolver(holder: Record<string, any>, where: string) {
     });
     themeState.resolver = `差し替え済み（${where}）`;
     log("info", "Discord の色を Nexcord テーマに差し替えました");
+}
+
+/** 対応表にない名前は、色の見た目で変える。灰色に色味を付けない名前 */
+const KEEP_NEUTRAL = /TEXT|ICON|SCRIM|SHADOW|BORDER|SPOILER|SKELETON/;
+const lookCache = new Map<string, string | null>();
+
+function byLook(name: string | undefined, result: unknown): string | undefined {
+    if (!palette || typeof result !== "string") return undefined;
+    const cacheKey = (name && KEEP_NEUTRAL.test(name) ? "k" : "n") + result;
+    let out = lookCache.get(cacheKey);
+    if (out === undefined) {
+        const brand = retintBrand(result, palette.accent);
+        const neutral = brand ? undefined : cacheKey[0] === "n" ? tintNeutral(result, palette.bg2) : undefined;
+        out = brand ?? neutral ?? null;
+        if (lookCache.size < 2000) lookCache.set(cacheKey, out);
+    }
+    if (!out) return undefined;
+    if (retintBrand(result, palette.accent)) {
+        themeState.brandTinted++;
+        if (name && themeState.brandNames.size < 40) themeState.brandNames.add(name);
+    } else {
+        themeState.neutralTinted++;
+        if (name && themeState.neutralNames.size < 60) themeState.neutralNames.add(name);
+    }
+    return out;
+}
+
+/** Nexcord の設定画面の色（テーマに合わせる。Discord の色のままなら Nexcord の紺） */
+export function panelColors() {
+    const p = currentPalette();
+    if (!p) return { base: "#0f1530", card: "#18203f", border: "#26305a", accent: "#6f86ff", text: "#f2f3f5", muted: "#a3abc8", danger: "#f0475a" };
+    return { base: p.bg1, card: p.bg3, border: blend(p.bg4, "#ffffff", 0.06), accent: p.accent, text: "#f2f3f5", muted: blend("#f2f3f5", p.bg2, 0.38), danger: "#f0475a" };
 }
 
 /** resolveSemanticColor を持つオブジェクトを、export の中から探す */
@@ -220,6 +257,7 @@ export function installTheme() {
         const next = currentPalette();
         const wasNull = !palette;
         palette = next;
+        lookCache.clear();
         if (next && (wasNull || themeState.rawColors.startsWith("テーマが"))) for (const map of rawMaps) patchRawColors(map);
     });
     try {
@@ -284,6 +322,9 @@ export function themeReport() {
     ];
     lines.push(gradientReport());
     if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
+    lines.push(`  見た目で変えた色: 青紫→アクセント ${themeState.brandTinted} 回、灰色→色付け ${themeState.neutralTinted} 回`);
+    if (themeState.brandNames.size) lines.push(`    青紫だった名前: ${[...themeState.brandNames].join(",")}`);
+    if (themeState.neutralNames.size) lines.push(`    灰色だった名前: ${[...themeState.neutralNames].join(",")}`);
     if (themeState.sample) lines.push(`  呼び出しの形: ${themeState.sample}`);
     if (themeState.unknown) lines.push(`  名前の分からなかった呼び出し: ${themeState.unknown} 回（${themeState.unknownSample}）`);
     const names = [...tokenNames.values()];
