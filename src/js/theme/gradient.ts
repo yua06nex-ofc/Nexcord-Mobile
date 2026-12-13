@@ -16,7 +16,7 @@ import { getSettings, updateSettings } from "../api/settings";
 import { describeDeep, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { byProps, isProxyLike, waitFor, waitForFilePath } from "../metro";
-import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, toHex } from "./colors";
+import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, toHex } from "./colors";
 
 const CONSTANTS_PATH = "modules/client_themes/ClientThemesConstants.tsx";
 const BORROWED = /^BG_GRADIENT_AURORA_(\d)$/;
@@ -46,6 +46,9 @@ export const gradientState = {
     restored: 0,
     /** 戻す操作を流れる前に書き換えた回数 */
     blocked: 0,
+    /** テーマ情報のグラデーションの色を書き換えた回数（そのまま／作り直し） */
+    contextPatched: 0,
+    contextCopied: 0,
     /** 色の変換に届いた、グラデーション中の補足（3 つめの引数）の形 */
     contextSample: ""
 };
@@ -124,6 +127,7 @@ export function installGradient() {
     activeAngle = settings.gradientAngle;
     gradientState.status = "Discord の部品を待っています";
     watchGradientModules();
+    watchGradientTheme();
 
     waitForFilePath(CONSTANTS_PATH, constants => {
         try {
@@ -251,7 +255,8 @@ export function gradientReport() {
     const lines = [`グラデーション: ${gradientState.status} / 流した回数 ${gradientState.dispatched}（戻す操作の書き換え ${gradientState.blocked}、戻されて流し直し ${gradientState.restored}）`];
     if (revertCauses.size) lines.push(`  戻そうとした操作: ${[...revertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
-    if (gradientState.contextSample) lines.push(`  グラデーション中の補足: ${gradientState.contextSample}`);
+    lines.push(`  テーマ情報の色の書き換え: ${gradientState.contextPatched} 回（作り直し ${gradientState.contextCopied} 回）`);
+    if (gradientState.contextSample) lines.push(`  グラデーション中の補足（書き換え前）: ${gradientState.contextSample}`);
     if (gradientCalls.length) lines.push("  Discord のグラデーションの計算:\n" + gradientCalls.map(l => "    " + l).join("\n"));
     return lines.join("\n");
 }
@@ -394,6 +399,93 @@ function watchGradientModules() {
         const store = isObject(exports) ? exports.default : undefined;
         if (isObject(store) && !isProxyLike(store)) {
             try { wrapStore(store); } catch (err) { log("warn", "グラデーションの保存場所を包めませんでした", err); }
+        }
+    });
+}
+
+// ---- テーマ情報の中のグラデーションの色 ----
+// v0.0.17 の実機の診断で、Discord はグラデーションの色を、計算済みの値としてテーマ情報
+// （resolveSemanticColor の 3 つめの引数の gradient）に持っていると分かった：
+//   {theme, colors: {gradient.start, gradient.mid, gradient.end, gradient.top, gradient.bottom, gradient.primary, gradient.secondary}}
+// primary・secondary が元の色、start・mid・end はそれを黒に 80% 寄せた色（#062053 → #010611）。
+// この色の組を Nexcord の色で作り直して書き換える。
+
+const DARKEN = 0.8;
+const PATCHED = Symbol.for("nexcord.gradientColors");
+
+/** Nexcord の色から、Discord のテーマ情報と同じ形の色の組を作る */
+export function gradientContextColors(colors: string[], angle: number): Record<string, string> {
+    const first = colors[0], last = colors[colors.length - 1];
+    const middle = colors.length >= 3 ? colors[Math.floor(colors.length / 2)] : colorAt(colors, 50);
+    const start = mix(first, "black", DARKEN), end = mix(last, "black", DARKEN);
+    // 向きが下向き（90〜270 度）なら上に終わりの色が来る（Discord の 239 度のときと同じ並び）
+    const endOnTop = Math.cos(angle * Math.PI / 180) < 0;
+    return {
+        "gradient.start": start,
+        "gradient.mid": mix(middle, "black", DARKEN),
+        "gradient.end": end,
+        "gradient.top": endOnTop ? end : start,
+        "gradient.bottom": endOnTop ? start : end,
+        "gradient.primary": first,
+        "gradient.secondary": last
+    };
+}
+
+let contextColors: Record<string, string> | null = null;
+
+function ourContextColors() {
+    if (!activeColors) return null;
+    return contextColors ??= gradientContextColors(activeColors, activeAngle);
+}
+
+/**
+ * グラデーションの情報（{theme, colors}）の色を Nexcord のものにする。
+ * 書き換えられたら同じものを、書き換えられない（凍っている）ときは作り直したものを返す。変えなければ undefined
+ */
+export function rewriteGradientInfo(gradient: unknown): Record<string, any> | undefined {
+    const ours = ourContextColors();
+    if (!ours || !isObject(gradient) || !isObject(gradient.colors)) return undefined;
+    const colors = gradient.colors as Record<string, unknown>;
+    if (!Object.keys(colors).some(k => k.startsWith("gradient."))) return undefined;
+    if ((colors as any)[PATCHED]) return gradient;
+    const next: Record<string, unknown> = { ...colors };
+    for (const key of Object.keys(ours)) if (key in next) next[key] = ours[key];
+
+    if (!Object.isFrozen(colors)) {
+        try {
+            Object.assign(colors, next);
+            Object.defineProperty(colors, PATCHED, { value: true });
+            gradientState.contextPatched++;
+            return gradient;
+        } catch { }
+    }
+    const copy = { ...gradient, colors: next };
+    Object.defineProperty(next, PATCHED, { value: true });
+    gradientState.contextCopied++;
+    return copy;
+}
+
+/** resolveSemanticColor の前に呼ぶ：渡されたテーマ情報のグラデーションの色を書き換える */
+export function patchGradientContext(context: unknown) {
+    if (!activeColors || !isObject(context) || !isObject(context.gradient)) return;
+    const rewritten = rewriteGradientInfo(context.gradient);
+    if (rewritten && rewritten !== context.gradient && !Object.isFrozen(context)) {
+        try { context.gradient = rewritten; } catch { }
+    }
+}
+
+/** テーマ情報を作る Discord の関数（getGradientThemeFromFlags）を包む */
+function watchGradientTheme() {
+    waitFor(byProps("getGradientThemeFromFlags"), exports => {
+        if (!isObject(exports) || isProxyLike(exports)) return;
+        try {
+            after(exports, "getGradientThemeFromFlags", (args, result) => {
+                const rewritten = rewriteGradientInfo(result);
+                record("getGradientThemeFromFlags", args, result, rewritten);
+                return rewritten;
+            });
+        } catch (err) {
+            log("warn", "グラデーションのテーマ情報を包めませんでした", err);
         }
     });
 }

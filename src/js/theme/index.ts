@@ -10,14 +10,14 @@
 // 明るいテーマ（ライト）のときは何もしない（Windows 版も暗いテーマ用の色だけを持つ）。
 // Discord が見つからない・形が違うときは何もせず、診断に様子を残す。
 
-import { after } from "../api/patcher";
+import { after, before } from "../api/patcher";
 import { getSettings } from "../api/settings";
 import { describeDeep, describeExports, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { isProxyLike, onModuleInitialized } from "../metro";
 import { tracked } from "../metro/hook";
 import { isHexColor, makePalette, type Palette, PRESETS, type PresetName, TOKEN_MAP } from "./colors";
-import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext } from "./gradient";
+import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext } from "./gradient";
 
 /** グラデーション中は、背景の色を置き換えない（Discord が背景を透かしてグラデーションを見せるため） */
 const BACKGROUND_KEYS = new Set<keyof Palette>(["bg0", "bg1", "bg2", "bg3", "bg4", "float", "input", "hover"]);
@@ -119,12 +119,19 @@ function isLightTheme(theme: unknown) {
 }
 
 function patchResolver(holder: Record<string, any>, where: string) {
+    // 色を決める前に、テーマ情報の中のグラデーションの色を Nexcord のものにする（書き換える前の形は診断に残す）
+    before(holder, "resolveSemanticColor", args => {
+        if (gradientActive() && isObject(args[2])) {
+            noteGradientContext(args[2]);
+            patchGradientContext(args[2]);
+        }
+        return undefined;
+    });
     after(holder, "resolveSemanticColor", (args, result) => {
         themeState.calls++;
         if (!themeState.sample) themeState.sample = describeDeep(args, 2).slice(0, 300) + " → " + describeDeep(result, 1);
         const name = tokenName(args[1]);
         if (name && gradientActive()) {
-            noteGradientContext(args[2]);
             const color = gradientTokenColor(name);
             if (color) {
                 themeState.replaced++;

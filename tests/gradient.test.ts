@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { colorAt, gradientColorsFor, GRADIENT_DEFAULTS, resample, rewritePreset } from "../src/js/theme/gradient";
+import { colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, resample, rewritePreset } from "../src/js/theme/gradient";
 
 const DIST = new URL("../dist/nexcord.js", import.meta.url);
 
@@ -99,6 +99,15 @@ test("Nexcord の色を Discord の数にそろえる", () => {
     assert.deepEqual(resample(["#000000", "#808080", "#ffffff"], 2), ["#000000", "#ffffff"]);
 });
 
+test("テーマ情報の色の組を、Discord と同じ暗さで作る", () => {
+    const c = gradientContextColors(["#ffc2dd", "#ff8fb8", "#c38bff"], 135);
+    assert.equal(c["gradient.primary"], "#ffc2dd");
+    assert.equal(c["gradient.secondary"], "#c38bff");
+    assert.equal(c["gradient.start"], "#33272c", "黒に 80% 寄せる（Discord の #062053 → #010611 と同じ）");
+    assert.equal(c["gradient.top"], c["gradient.end"], "135 度は下向きなので、上に終わりの色");
+    assert.equal(gradientContextColors(["#000000", "#ffffff"], 0)["gradient.top"], "#000000");
+});
+
 test("借りたプリセットは色の数・向き・区切りを書き換える", () => {
     const preset = { id: 1, angle: 10, colors: [3, 2, 1].map(n => ({ token: `BG_GRADIENT_AURORA_${n}`, stop: 0 })) };
     rewritePreset(preset, ["#111111", "#222222"], 90);
@@ -137,6 +146,16 @@ test("オンにすると Aurora を書き換えて、Discord に切り替えを�
     assert.equal(resolve("BACKGROUND_BASE_LOW", { gradient: { id: 12 } }), "#111111", "グラデーション中は背景を透かす");
     assert.equal(resolve("BRAND_500", { gradient: { id: 12 } }), "#6f86ff", "アクセントの色は変える");
     assert.equal(resolve("BACKGROUND_BASE_LOW", { gradient: null }), "#0f1530");
+
+    // テーマ情報の中のグラデーションの色（Discord の計算済みの値）を書き換える
+    const context = { gradient: { theme: "dark", colors: { "gradient.start": "#010611", "gradient.primary": "#062053", "gradient.secondary": "#13929a", other: "#ffffff" } } };
+    resolve("TEXT_NORMAL", context);
+    assert.equal(context.gradient.colors["gradient.primary"], "#ffb15a");
+    assert.equal(context.gradient.colors["gradient.secondary"], "#8a4dff");
+    assert.equal(context.gradient.colors.other, "#ffffff", "知らない色はそのまま");
+    const frozen = { gradient: Object.freeze({ theme: "dark", colors: Object.freeze({ "gradient.primary": "#062053" }) }) };
+    resolve("TEXT_NORMAL", frozen);
+    assert.equal(frozen.gradient.colors["gradient.primary"], "#ffb15a", "凍っていたら作り直して差し替える");
 });
 
 test("オフにすると、前に入れていたグラデーションを Discord の既定に戻す", { skip }, () => {
