@@ -49,14 +49,16 @@ __d(function (g, r, i, a, module, exports) {
     function AccountIcon() {}
     exports.SETTING_RENDERER_CONFIG = {
         ACCOUNT: { type: "route", useTitle: function () { return "Account"; }, parent: null, IconComponent: AccountIcon, usePredicate: function () { return true; }, screen: { route: "ACCOUNT", getComponent: function () { return function Account() {}; } } },
-        THEME: { type: "toggle", title: function () { return "Theme"; }, useValue: function () { return true; } }
+        THEME: { type: "toggle", title: function () { return "Theme"; }, useValue: function () { return true; } },
+        APP_VERSION: { type: "static", useTitle: function () { return "App version"; } },
+        LOGS: { type: "route", useTitle: function () { return "Logs"; } }
     };
     r(10).fileFinishedImporting("modules/user_settings/core/native/SettingsRendererConfig.tsx");
 }, 11, [10]);
 // 設定の一覧の画面（Discord 357 の形：SearchableSettingsList に木の節を渡し、見出しはフックが返す）
 __d(function (g, r, i, a, module, exports) {
     var React = r(0);
-    var sections = [{ useTitle: function () { return "アカウント設定"; }, settings: ["ACCOUNT"] }, { useTitle: function () { return "アプリ"; }, settings: ["THEME"] }];
+    var sections = [{ useTitle: function () { return "アカウント設定"; }, settings: ["ACCOUNT"] }, { useTitle: function () { return "アプリ"; }, settings: ["THEME"] }, { label: "開発者設定", settings: ["APP_VERSION", "LOGS"] }];
     var overviewNode = { type: "list", useSections: function () { return sections; } };
     function SearchableSettingsList() {}
     function SettingsOverviewScreen() { return React.createElement(SearchableSettingsList, { node: overviewNode }); }
@@ -123,7 +125,14 @@ test("Discord の設定に Nexcord の項目と見出しが足される", { skip
     assert.equal(sections[0].useTitle(), "Nexcord");
     assert.deepEqual([...sections[0].settings], ["NEXCORD"]);
     assert.equal(sections.filter((s: any) => s.settings.includes("NEXCORD")).length, 1);
-    assert.equal(sections.length, 3);
+    assert.equal(sections.length, 4);
+
+    // 「開発者設定」の見出しは Nexcord の項目に置き換わる
+    const dev = sections.find((s: any) => s.label === "開発者設定");
+    assert.deepEqual([...dev.settings], ["NEXCORD_VERSION", "NEXCORD_TWEAK_VERSION", "NEXCORD_DIAGNOSTICS", "NEXCORD_RESTART"]);
+    assert.equal(config.NEXCORD_VERSION.type, "static");
+    assert.match(config.NEXCORD_VERSION.useTrailing(), /^\d+\.\d+\.\d+$/);
+    assert.equal(config.NEXCORD_RESTART.type, "pressable");
 });
 
 test("設定でオフにすると、Discord の設定には何も足さない", { skip }, () => {
@@ -131,5 +140,6 @@ test("設定でオフにすると、Discord の設定には何も足さない", 
     assert.equal(nexcord.metro.findByProps("SETTING_RENDERER_CONFIG").SETTING_RENDERER_CONFIG.NEXCORD, undefined);
     const screen = vm.runInContext("__r(12)", ctx);
     screen.default();
-    assert.equal(screen.__node.useSections().length, 2);
+    assert.equal(screen.__node.useSections().length, 3);
+    assert.deepEqual([...screen.__node.useSections()[2].settings], ["APP_VERSION", "LOGS"], "開発者設定もそのまま");
 });

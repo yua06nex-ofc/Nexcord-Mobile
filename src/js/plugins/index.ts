@@ -6,6 +6,7 @@
 
 import type { PluginDef } from "../api/plugins";
 import ClearURLs from "./clearURLs";
+import MireiAI from "./mireiAI";
 import NexcordShield from "./nexcordShield";
 import Signature from "./signature";
 import SilentTyping from "./silentTyping";
@@ -17,6 +18,7 @@ import WriteUpperCase from "./writeUpperCase";
 // Nexcord 独自のものを先に、あとは名前順。
 export const plugins: PluginDef[] = [
     NexcordShield,
+    MireiAI,
     ClearURLs,
     Signature,
     SilentTyping,

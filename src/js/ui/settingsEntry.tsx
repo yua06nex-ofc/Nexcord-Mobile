@@ -20,7 +20,11 @@ import { byProps, nameOf, onModuleInitialized, waitFor, waitForFilePath } from "
 import { NEXCORD_ICON_URI } from "./icon";
 import { getBoundary } from "./overlay";
 import { getReactNative, h } from "./react";
-import { SettingsPanel } from "./SettingsPanel";
+import { sendTweakCommand, tweakSupports } from "../native/commands";
+import { panelActions, SettingsPanel } from "./SettingsPanel";
+import { reloadDiscord } from "./ThemeSection";
+
+declare const NEXCORD_VERSION: string;
 
 export const ROUTE_KEY = "NEXCORD";
 const TITLE = "Nexcord";
@@ -40,8 +44,54 @@ export const entryState = {
     node: "",
     parents: "",
     /** 設定画面まわりのモジュールの export（初期化されたときに記録する） */
-    modules: [] as string[]
+    modules: [] as string[],
+    /** 「開発者設定」の見出しを Nexcord の項目に置き換えたか */
+    dev: "まだ"
 };
+
+// ---- 「開発者設定」の見出しを Nexcord の項目に置き換える ----
+
+const DEV_LABEL = /開発者|developer/i;
+/** SETTING_RENDERER_CONFIG に足せた、開発者設定の代わりの項目のキー */
+let devKeys: string[] = [];
+
+function devEntries(): Record<string, Record<string, any>> {
+    const native = (globalThis as { __NEXCORD_NATIVE__?: Record<string, unknown>; }).__NEXCORD_NATIVE__;
+    const base = { parent: null, IconComponent: NexcordIcon };
+    const entries: Record<string, Record<string, any>> = {
+        NEXCORD_VERSION: { ...base, type: "static", useTitle: () => "Nexcord の版", useTrailing: () => NEXCORD_VERSION },
+        NEXCORD_TWEAK_VERSION: { ...base, type: "static", useTitle: () => "NexcordTweak の版", useTrailing: () => String(native?.tweakVersion ?? "入っていない") },
+        NEXCORD_DIAGNOSTICS: { ...base, type: "pressable", useTitle: () => "Nexcord の診断", withArrow: true, onPress: () => panelActions.showDiagnostics?.() },
+        NEXCORD_RESTART: { ...base, type: "pressable", useTitle: () => "Discord を再起動", withArrow: true, onPress: () => { reloadDiscord(); } }
+    };
+    if (tweakSupports("menu")) {
+        entries.NEXCORD_RECOVERY = { ...base, type: "pressable", useTitle: () => "復旧メニュー", withArrow: true, onPress: () => { sendTweakCommand("menu"); } };
+    }
+    return entries;
+}
+
+/** 見出しの配列から「開発者設定」を探し、項目を Nexcord のものに置き換える */
+export function replaceDevSection(sections: Record<string, any>[]) {
+    if (!devKeys.length || !getSettings().settingsEntry) return;
+    const index = sections.findIndex(section => isObject(section)
+        && Object.values(section).some(v => typeof v === "string" && DEV_LABEL.test(v))
+        && Object.values(section).some(isKeyList));
+    if (index < 0) {
+        if (entryState.dev === "まだ") entryState.dev = "開発者設定の見出しが見つからない";
+        return;
+    }
+    const section = sections[index];
+    const listKey = Object.keys(section).find(k => isKeyList(section[k]))!;
+    if (section[listKey].includes(devKeys[0])) return;
+    const original = section[listKey].join(",");
+    try {
+        section[listKey] = devKeys;
+    } catch { }
+    if (section[listKey] !== devKeys) {
+        try { sections[index] = { ...section, [listKey]: devKeys }; } catch { }
+    }
+    entryState.dev = `置き換え済み（元: ${original}）`;
+}
 
 function NexcordIcon(props: { size?: unknown; }) {
     const { Image } = getReactNative();
@@ -111,18 +161,21 @@ export function addRendererConfig(exports: any) {
     entryState.parents = ["ACCOUNT", "ACCOUNT_USERNAME", "DEVICES", "CLIPS"].filter(k => config[k])
         .map(k => `${k}.parent=${describeDeep(config[k].parent, 2)}`).join(" / ");
     configRef = config;
+    const dev = devEntries();
     try {
         config[ROUTE_KEY] = entry;
+        for (const [key, value] of Object.entries(dev)) config[key] = value;
     } catch { }
     if (config[ROUTE_KEY] !== entry) {
         // 凍結されている、または読むたびに作り直されるときは、足した写しを返すようにする
         try {
             const original = exports.SETTING_RENDERER_CONFIG;
-            const merged = { ...original, [ROUTE_KEY]: entry };
+            const merged = { ...original, ...dev, [ROUTE_KEY]: entry };
             Object.defineProperty(exports, "SETTING_RENDERER_CONFIG", { configurable: true, enumerable: true, get: () => merged });
         } catch { }
     }
     const ok = exports.SETTING_RENDERER_CONFIG?.[ROUTE_KEY] === entry;
+    devKeys = Object.keys(dev).filter(key => exports.SETTING_RENDERER_CONFIG?.[key] === dev[key]);
     entryState.config = ok ? (sample ? "追加済み" : "追加済み（見本なし）") : "追加できず";
     log(ok ? "info" : "warn", `Discord の設定に Nexcord の項目を${ok ? "足しました" : "足せませんでした"}`);
     return ok;
@@ -144,6 +197,7 @@ function isSectionArray(value: unknown): value is Record<string, any>[] {
 
 /** 既存の見出しをまねて「Nexcord」の見出しを作り、先頭に入れる。入れた配列（または同じ配列）を返す */
 function addSectionTo(sections: Record<string, any>[]) {
+    try { replaceDevSection(sections); } catch { }
     if (sections.some(sectionHasKey)) return sections;
     const sample = sections.find(section => Object.values(section).some(isKeyList))!;
     const section: Record<string, any> = {};
@@ -273,6 +327,7 @@ export function insertSection(tree: unknown) {
         return;
     }
     const sections: any[] = holder.props!.sections;
+    try { replaceDevSection(sections); } catch { }
     if (sections.some(sectionHasKey)) return;
 
     // 見出しと項目の並びの名前は、既存の見出しに合わせる

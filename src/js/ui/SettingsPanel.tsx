@@ -17,13 +17,13 @@ import { reloadDiscord, ThemeSection } from "./ThemeSection";
 import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
 import { panelColors } from "../theme";
+import { COLORS } from "./panelColors";
 
 declare const NEXCORD_VERSION: string;
 
 const REPO_URL = "https://github.com/yua06nex-ofc/Nexcord-Mobile";
 
-/** 画面の色。選んだテーマに合わせる（Discord の色のままなら Nexcord の紺）。画面を描くたびに塗り直す */
-export const COLORS = { base: "#0f1530", card: "#18203f", border: "#26305a", accent: "#6f86ff", text: "#f2f3f5", muted: "#a3abc8", danger: "#f0475a" };
+export { COLORS };
 
 /** 画面のほかの場所（診断など）から呼べる操作。index.ts が入れる */
 export const panelActions: { showDiagnostics?: () => void; collectReport?: () => string; } = {};
@@ -118,6 +118,12 @@ function PluginPage(props: { plugin: PluginDef; onBack: () => void; }) {
                 <Row label="このプラグインを使う" last right={<Switch value={enabled} onValueChange={(v: boolean) => setEnabled(plugin, v)} trackColor={{ true: COLORS.accent }} />} />
             </Section>
 
+            {plugin.Page && enabled ? (
+                <Section title="使う">
+                    {h(plugin.Page, null)}
+                </Section>
+            ) : null}
+
             {plugin.settings ? (
                 <Section title="設定">
                     <PluginOptionList plugin={plugin} c={COLORS} />
@@ -195,6 +201,12 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
 
                 {openedPlugin ? <PluginPage plugin={openedPlugin} onBack={() => setPage(null)} /> : null}
                 {openedPlugin ? null : <View>
+
+                {plugins.some(p => p.Page && isEnabled(p)) ? (
+                    <Section title="すぐ使う">
+                        {plugins.filter(p => p.Page && isEnabled(p)).map((p, i, list) => h(Row, { key: p.name, label: p.name === "MireiAI" ? "Mirei AI を開く" : `${p.name} を開く`, onPress: () => setPage(p.name), last: i === list.length - 1 }))}
+                    </Section>
+                ) : null}
 
                 <ThemeSection c={COLORS} Section={Section} onNotice={setNotice} />
 

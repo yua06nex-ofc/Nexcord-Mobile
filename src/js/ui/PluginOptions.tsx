@@ -54,6 +54,7 @@ function OptionRow(props: { def: OptionDef; value: unknown; onChange: (value: un
             {TextInput ? <TextInput
                 value={text}
                 multiline={def.type === "string" && !!def.multiline}
+                secureTextEntry={def.type === "string" && !!def.secret}
                 keyboardType={def.type === "number" ? "numeric" : "default"}
                 autoCapitalize="none"
                 autoCorrect={false}

@@ -17,7 +17,7 @@ interface OptionBase<T> {
 
 export type OptionDef =
     | ({ type: "boolean"; } & OptionBase<boolean>)
-    | ({ type: "string"; placeholder?: string; multiline?: boolean; } & OptionBase<string>)
+    | ({ type: "string"; placeholder?: string; multiline?: boolean; /** API キーなど。入力中は伏せ字にする */ secret?: boolean; } & OptionBase<string>)
     | ({ type: "number"; min?: number; max?: number; } & OptionBase<number>)
     | ({ type: "select"; options: { label: string; value: string; }[]; } & OptionBase<string>);
 

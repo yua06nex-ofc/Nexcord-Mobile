@@ -56,7 +56,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("4 つめ以降の引数", `${JSON.stringify(defineStats.extraArgTypes)} ${defineStats.extraArgSamples.join(" | ")}`);
     const withPath = safe(() => [...tracked.values()].filter(m => m.filePath).length, 0);
     add("パス付きモジュール", `${withPath}（fileFinishedImporting: ${pathStats.tracker}）`);
-    add("設定の入口", `定義 ${entryState.config} / 一覧 ${entryState.overview}`);
+    add("設定の入口", `定義 ${entryState.config} / 一覧 ${entryState.overview} / 開発者設定 ${entryState.dev}`);
     add("テーマ", `変換 ${themeState.resolver} / 置き換え ${themeState.replaced} 回`);
     add("送信前の処理", messageEventsState.status);
     add("動いているプラグイン", plugins.filter(p => isRunning(p.name)).map(p => p.name).join(", ") || "なし");
@@ -116,7 +116,7 @@ export function collectSettingsDetails() {
     lines.push(safe(themeReport, "テーマの様子を集められませんでした"));
     lines.push(`設定まわりのパス: ${paths.length} 個`);
 
-    lines.push(`設定の入口: 定義 ${entryState.config} / 一覧 ${entryState.overview}`);
+    lines.push(`設定の入口: 定義 ${entryState.config} / 一覧 ${entryState.overview} / 開発者設定 ${entryState.dev}`);
     if (entryState.sample) lines.push(`  見本の項目: ${entryState.sample}`);
     if (entryState.parents) lines.push(`  既存の項目の parent: ${entryState.parents}`);
     if (entryState.node) lines.push(`  一覧の node: ${entryState.node}`);

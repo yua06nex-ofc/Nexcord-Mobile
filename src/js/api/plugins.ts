@@ -23,6 +23,8 @@ export interface PluginDef {
     settings?: PluginOptions<any>;
     /** Windows 版にあって iOS 版では使えない部分の説明 */
     note?: string;
+    /** プラグインのページに出す画面（オンのときだけ。Mirei AI など） */
+    Page?: () => unknown;
     start?(): void;
     stop?(): void;
 }
