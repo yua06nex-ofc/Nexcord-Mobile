@@ -49,6 +49,11 @@ void NXShowRecoveryMenu(void) {
                                                                       message:message
                                                                preferredStyle:UIAlertControllerStyleActionSheet];
 
+        if ([NXStatusGet(@"script") isEqualToString:@"done"] && [NXStatusGet(@"path") isEqualToString:@"bridgeless"]) {
+            [menu addAction:[UIAlertAction actionWithTitle:@"Nexcord の設定を開く" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                NXCallJS(@"openSettings", @[]);
+            }]];
+        }
         [menu addAction:[UIAlertAction actionWithTitle:@"セーフモードで再起動" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             NXSetSafeModeNextLaunch(YES);
             NXReloadApp();

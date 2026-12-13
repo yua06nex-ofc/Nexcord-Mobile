@@ -25,7 +25,19 @@
 
 @interface RCTInstance : NSObject
 - (void)_loadScriptFromSource:(id)source;
+- (void)callFunctionOnJSModule:(NSString *)moduleName method:(NSString *)method args:(NSArray *)args;
 @end
+
+static __weak RCTInstance *gCurrentInstance;
+
+BOOL NXCallJS(NSString *method, NSArray *args) {
+    RCTInstance *instance = gCurrentInstance;
+    if (!instance || ![instance respondsToSelector:@selector(callFunctionOnJSModule:method:args:)]) return NO;
+    // nexcord.js が登録していない場合、React Native はエラーにする。実行済みのときだけ呼ぶ
+    if (![NXStatusGet(@"script") isEqualToString:@"done"]) return NO;
+    [instance callFunctionOnJSModule:@"NexcordBridge" method:method args:args ?: @[]];
+    return YES;
+}
 
 /** RCTInstance に渡す JS。RCTSource と同じ形（url / data / length / filesChangedCount）にする */
 @interface NXScriptSource : NSObject
@@ -102,6 +114,7 @@ static NSData *BuildScript(NSString *path) {
         return;
     }
     objc_setAssociatedObject(self, &kInjectedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    gCurrentInstance = self;
     NXStatusSet(@"path", @"bridgeless");
 
     // 読み込みは頼んだ順に、JS スレッドで 1 本ずつ進む。

@@ -7,7 +7,14 @@
         "resolveJsonModule": true,
         "noEmit": true,
         "skipLibCheck": true,
-        "lib": ["ES2019"]
+        "lib": [
+            "ES2019"
+        ],
+        "jsx": "react",
+        "jsxFactory": "h",
+        "jsxFragmentFactory": "Fragment"
     },
-    "include": ["src/js"]
+    "include": [
+        "src/js"
+    ]
 }

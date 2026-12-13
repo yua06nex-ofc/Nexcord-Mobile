@@ -93,9 +93,12 @@ void NXRequestDiagnosticsNextLaunch(void) {
     [[NSData data] writeToURL:DiagnosticsFlagURL() atomically:YES];
 }
 
-BOOL NXConsumeDiagnosticsRequest(NSData *bundle) {
-    BOOL requested = [[NSFileManager defaultManager] fileExistsAtPath:DiagnosticsFlagURL().path];
-    if (requested) [[NSFileManager defaultManager] removeItemAtURL:DiagnosticsFlagURL() error:nil];
+NSString *NXConsumeDiagnosticsRequest(NSData *bundle) {
+    NSString *reason = nil;
+    if ([[NSFileManager defaultManager] fileExistsAtPath:DiagnosticsFlagURL().path]) {
+        [[NSFileManager defaultManager] removeItemAtURL:DiagnosticsFlagURL() error:nil];
+        reason = @"requested";
+    }
 
     // nexcord.js が入れ替わったら、最初の 1 回は診断を出す
     if (bundle) {
@@ -106,13 +109,13 @@ BOOL NXConsumeDiagnosticsRequest(NSData *bundle) {
         NSString *previous = [NSString stringWithContentsOfURL:FingerprintURL() encoding:NSUTF8StringEncoding error:nil];
         if (![fingerprint isEqualToString:previous]) {
             [fingerprint writeToURL:FingerprintURL() atomically:YES encoding:NSUTF8StringEncoding error:nil];
-            requested = YES;
+            if (!reason) reason = @"updated";
         }
     }
-    return requested;
+    return reason;
 }
 
-NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, BOOL showDiagnostics) {
+NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, NSString *diagnosticsReason) {
     NSDictionary *info = @{
         @"tweakVersion": @NX_VERSION,
         @"safeMode": @(safe != NXSafeReasonNone),
@@ -120,7 +123,8 @@ NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, BO
         @"bundleSource": bundleSource ?: @"",
         @"directory": NXDirectory().path ?: @"",
         @"loadPath": path ?: @"",
-        @"showDiagnostics": @(showDiagnostics),
+        @"showDiagnostics": @(diagnosticsReason != nil),
+        @"diagnosticsReason": diagnosticsReason ?: @"",
     };
     NSData *json = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
     NSString *js = [NSString stringWithFormat:@"globalThis.__NEXCORD_NATIVE__=%@;\n", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];

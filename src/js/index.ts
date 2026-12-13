@@ -13,11 +13,15 @@
 
 import * as patcher from "./api/patcher";
 import { startPlugin } from "./api/plugins";
-import { showDiagnostics } from "./diagnostics";
+import { getSettings } from "./api/settings";
+import { collectDiagnostics, collectSettingsDetails, showDiagnostics } from "./diagnostics";
 import { t } from "./i18n";
 import { log, recentLogs } from "./logger";
 import * as metro from "./metro";
+import { registerBridge } from "./native/bridge";
 import { plugins } from "./plugins";
+import { closeSettings, openSettings, patchAppRegistry } from "./ui/overlay";
+import { panelActions } from "./ui/SettingsPanel";
 
 declare const NEXCORD_VERSION: string;
 
@@ -30,6 +34,8 @@ interface NativeInfo {
     directory: string;
     loadPath?: "bridgeless" | "bridge";
     showDiagnostics?: boolean;
+    /** requested：復旧メニューから頼まれた / updated：nexcord.js が入れ替わった（tweak 0.0.4 以降） */
+    diagnosticsReason?: "" | "requested" | "updated";
 }
 
 const DIAGNOSTICS_DELAY_MS = 4000;
@@ -37,6 +43,8 @@ const DIAGNOSTICS_DELAY_MS = 4000;
 function afterMain(native: NativeInfo | undefined) {
     log("info", `Discord の準備ができました（モジュール ${metro.getRegistry()?.size ?? 0} 個）`);
     if (!native?.showDiagnostics) return;
+    // 更新のたびに出すかは設定で切り替えられる。復旧メニューから頼まれたときは必ず出す
+    if (native.diagnosticsReason === "updated" && !getSettings().showDiagnosticsOnUpdate) return;
 
     // 起動直後は画面がまだないので、少し待ってから出す
     const timer = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; }).setTimeout;
@@ -67,11 +75,35 @@ function main() {
         patcher,
         t,
         recentLogs,
-        showDiagnostics: () => showDiagnostics(native)
+        showDiagnostics: () => showDiagnostics(native),
+        openSettings,
+        settings: getSettings
     };
     (globalThis as { nexcord?: typeof nexcord; }).nexcord = nexcord;
 
-    const failed = plugins.filter(p => p.enabledByDefault && !startPlugin(p));
+    const report = () => collectDiagnostics(native) + "\n\n" + collectSettingsDetails();
+    panelActions.showDiagnostics = () => showDiagnostics(native);
+    panelActions.collectReport = report;
+
+    // Discord のルート画面の横に Nexcord の画面を置く（AppRegistry が初期化されたらすぐ差し替える）
+    metro.waitFor(metro.byProps("registerComponent", "runApplication"), AppRegistry => {
+        try {
+            patchAppRegistry(AppRegistry, patcher.before);
+            log("info", "AppRegistry に Nexcord の画面を組み込みました");
+        } catch (err) {
+            log("error", "AppRegistry に組み込めませんでした", err);
+        }
+    });
+
+    // tweak（復旧メニュー）から呼べる操作
+    registerBridge({
+        openSettings: () => openSettings(),
+        closeSettings: () => closeSettings(),
+        showDiagnostics: () => showDiagnostics(native)
+    });
+
+    const enabled = (p: (typeof plugins)[number]) => getSettings().plugins[p.name]?.enabled ?? !!p.enabledByDefault;
+    const failed = plugins.filter(p => enabled(p) && !startPlugin(p));
     log("info", t("boot.loaded", { version: NEXCORD_VERSION }), native ? `tweak ${native.tweakVersion} / ${native.loadPath ?? "-"} / ${native.bundleSource}` : "tweak なし");
     if (failed.length) log("warn", t("boot.pluginFailed", { count: failed.length }));
 

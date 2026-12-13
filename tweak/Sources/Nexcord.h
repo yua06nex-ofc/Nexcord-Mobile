@@ -41,11 +41,15 @@ NSData *NXLoadBundle(NSString **source);
 /** キャッシュを消して、次回は取り直す */
 void NXClearBundleCache(void);
 /** nexcord.js の前に実行する短い JS（ネイティブ側の情報を渡す） */
-NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, BOOL showDiagnostics);
+NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, NSString *diagnosticsReason);
 /** 次の起動で診断情報を表示させる */
 void NXRequestDiagnosticsNextLaunch(void);
-/** 今回の起動で診断情報を出すか。頼まれていたか、nexcord.js が入れ替わったとき YES */
-BOOL NXConsumeDiagnosticsRequest(NSData *bundle);
+/** 今回の起動で診断情報を出す理由。頼まれていたら @"requested"、nexcord.js が入れ替わったら @"updated"、出さないなら nil */
+NSString *NXConsumeDiagnosticsRequest(NSData *bundle);
+
+// JS（nexcord.js の NexcordBridge）を呼ぶ（Tweak.x）
+/** 呼べたら YES。新方式（RCTInstance）で起動しているときだけ使える */
+BOOL NXCallJS(NSString *method, NSArray *args);
 
 // 今回の起動の状態（Status.m）。復旧メニューに出す
 void NXStatusSet(NSString *key, NSString *value);

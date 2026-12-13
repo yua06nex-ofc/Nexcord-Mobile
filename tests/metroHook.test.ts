@@ -38,10 +38,13 @@ var __METRO_GLOBAL_PREFIX__ = '';
     global[__METRO_GLOBAL_PREFIX__ + '__d'] = define;
     global.__c = function () { modules = new Map(); return modules; };
 })(globalThis);
-__d(function (g, r, i, a, module, exports) { exports.createElement = function () {}; exports.useState = function () {}; }, 0, [], "node_modules/react/index.js");
+__d(function (g, r, i, a, module, exports) { exports.createElement = function () {}; exports.useState = function () {}; exports.useEffect = function () {}; exports.Fragment = Symbol.for("react.fragment"); exports.Component = function () {}; }, 0, [], "node_modules/react/index.js");
 __d(function (g, r, i, a, module, exports) { function SettingsOverviewScreen() {} exports.default = SettingsOverviewScreen; exports.useSettingsSections = function () {}; }, 1, [], "modules/user_settings/overview/native/SettingsOverviewScreen.tsx");
 __d(function (g, r, i, a, module) { module.exports = { sendMessage: function () {} }; }, 2, []);
+__d(function (g, r, i, a, module) { var runnables = {}; g.__fakeRunnables = runnables; module.exports = { registerComponent: function (key, provider) { runnables[key] = provider; return key; }, runApplication: function () {} }; }, 3, []);
+__d(function (g, r) { function DiscordRoot() {} r(0); r(3).registerComponent("Discord", function () { return DiscordRoot; }); }, 4, [0, 3]);
 __r(0);
+__r(4);
 `;
 
 test("nexcord.js が Discord より先に動くと、__d を横取りしてモジュールの一覧を作る", { skip: !existsSync(DIST) && "dist/nexcord.js がありません" }, () => {
@@ -62,7 +65,7 @@ test("nexcord.js が Discord より先に動くと、__d を横取りしてモ�
     assert.equal(nexcord.metro.hookState(), "installed");
     const reg = nexcord.metro.getRegistry();
     assert.ok(reg, "一覧が見つからない");
-    assert.equal(reg.size, 3);
+    assert.equal(reg.size, 5);
     assert.ok(nexcord.metro.findByProps("createElement", "useState"));
     // まだ初期化されていないものは find では見つからない
     assert.equal(nexcord.metro.findByProps("sendMessage"), undefined);
@@ -78,6 +81,11 @@ test("nexcord.js が Discord より先に動くと、__d を横取りしてモ�
     const screen = nexcord.metro.findByFilePath("modules/user_settings/overview/native/SettingsOverviewScreen.tsx");
     assert.equal(screen.default.name, "SettingsOverviewScreen");
     assert.ok(logs.some(l => l.includes("Discord の準備ができました")), logs.join("\n"));
+
+    // AppRegistry が初期化された時点で差し替わり、Discord のルートが Nexcord の画面ごと包まれる
+    const root = (ctx.__fakeRunnables as Record<string, () => any>).Discord();
+    assert.equal(root.displayName, "Nexcord(DiscordRoot)");
+    assert.ok(logs.some(l => l.includes("AppRegistry に Nexcord の画面を組み込みました")), logs.join("\n"));
 });
 
 test("nexcord.js が Discord の後に動いても（古い tweak）壊れない", { skip: !existsSync(DIST) && "dist/nexcord.js がありません" }, () => {
