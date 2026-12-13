@@ -14,6 +14,7 @@ import { copyToClipboard } from "../native/modules";
 import { plugins } from "../plugins";
 import { getReact, getReactNative, h } from "./react";
 import { reloadDiscord, ThemeSection } from "./ThemeSection";
+import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
 
 declare const NEXCORD_VERSION: string;
@@ -230,7 +231,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                     <Row
                         label="Discord を再読み込み"
                         detail="「次の起動から反映」の設定を、アプリを閉じずに反映します。"
-                        onPress={() => { if (!reloadDiscord()) setNotice("再読み込みできませんでした。Discord を開き直してください。"); }}
+                        onPress={() => { if (!reloadDiscord()) setNotice("再読み込みできませんでした。tweak が古い（0.0.14 より前）ためです。iPhone を振って復旧メニューの「再起動」を押してください。"); }}
                     />
                     <Row
                         label="更新後に診断を表示"
@@ -263,6 +264,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                         else panelActions.showDiagnostics?.();
                     }} />
                     <Row label="診断の詳細をコピー" onPress={copyReport} />
+                    {tweakSupports("menu") ? <Row label="復旧メニューを開く" detail="振ったり 3 本指で長押ししたりしなくても開けます。" onPress={() => sendTweakCommand("menu")} /> : null}
                     <Row label={showLogs ? "ログを隠す" : "ログを見る"} onPress={() => setShowLogs(!showLogs)} last={!showLogs} />
                     {showLogs ? <LogView /> : null}
                 </Section>

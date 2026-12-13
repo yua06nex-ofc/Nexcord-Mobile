@@ -125,6 +125,8 @@ NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, NS
         @"loadPath": path ?: @"",
         @"showDiagnostics": @(diagnosticsReason != nil),
         @"diagnosticsReason": diagnosticsReason ?: @"",
+        // JS から頼める操作（Commands.m）
+        @"commands": @[@"reload", @"menu"],
     };
     NSData *json = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
     NSString *js = [NSString stringWithFormat:@"globalThis.__NEXCORD_NATIVE__=%@;\n", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];

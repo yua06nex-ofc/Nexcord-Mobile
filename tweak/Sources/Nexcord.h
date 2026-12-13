@@ -67,5 +67,7 @@ void NXStartupSetStage(NSString *stage);
 // 復旧メニュー（Menu.m）
 void NXShowRecoveryMenu(void);
 void NXReloadApp(void);
+/** JS からの頼みごと（再読み込みなど）を受け付ける（Commands.m）。起動時に 1 回呼ぶ */
+void NXCommandsBegin(void);
 /** 3 本の指の長押しで復旧メニューを開けるようにする（窓ごとに 1 回） */
 void NXAttachMenuGesture(UIWindow *window);

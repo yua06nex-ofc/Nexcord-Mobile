@@ -8,6 +8,7 @@
 // Discord の画面は色を描くときに一度だけ読むので、変えたら再読み込みで反映する。
 
 import { updateSettings } from "../api/settings";
+import { sendTweakCommand } from "../native/commands";
 import { getNativeModule } from "../native/modules";
 import { isHexColor, PRESETS, type PresetName } from "../theme/colors";
 import { THEME_DEFAULTS, themeSettings, type ThemeSettings } from "../theme";
@@ -17,9 +18,11 @@ interface Colors { base: string; card: string; border: string; accent: string; t
 
 /**
  * Discord を再読み込みする。できなければ false。
- * 公開版の Discord では DevSettings.reload が効かないので、Discord 自身の更新の仕組み（BundleUpdaterManager）を先に使う。
+ * 公開版の Discord では JS からは再読み込みできないので、tweak（0.0.14 から）に頼む。
+ * 古い tweak では、Discord のネイティブの仕組みを順に試す。
  */
 export function reloadDiscord() {
+    if (sendTweakCommand("reload")) return true;
     for (const [name, method] of [["BundleUpdaterManager", "reload"], ["DevSettings", "reload"]] as const) {
         const mod = getNativeModule(name)?.module as Record<string, unknown> | undefined;
         const fn = mod?.[method];
@@ -126,7 +129,7 @@ export function ThemeSection(props: { c: Colors; Section: (p: { title: string; c
             ) : null}
 
             {changed ? (
-                <Pressable onPress={() => { if (!reloadDiscord()) props.onNotice("再読み込みできませんでした。Discord を開き直すか、iPhone を振って「再起動」を押してください。"); }}>
+                <Pressable onPress={() => { if (!reloadDiscord()) props.onNotice("再読み込みできませんでした。tweak が古い（0.0.14 より前）ためです。iPhone を振って復旧メニューの「再起動」を押してください。"); }}>
                     <View style={{ backgroundColor: c.accent, borderRadius: 12, paddingVertical: 12, alignItems: "center", marginTop: -8, marginBottom: 20 }}>
                         <Text style={{ color: "#ffffff", fontSize: 16, fontWeight: "700" }}>Discord を再読み込みして反映</Text>
                     </View>

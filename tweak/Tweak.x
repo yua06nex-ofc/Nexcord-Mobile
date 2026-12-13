@@ -196,6 +196,7 @@ static NSData *BuildScript(NSString *path) {
 
 %ctor {
     NXLog(@"NexcordTweak %s を読み込みました（%@）", NX_VERSION, [NSBundle mainBundle].bundleIdentifier);
+    NXCommandsBegin();
 
     BOOL hooked = NO;
     if (NSClassFromString(@"RCTInstance") && class_getInstanceMethod(NSClassFromString(@"RCTInstance"), @selector(_loadScriptFromSource:))) {
