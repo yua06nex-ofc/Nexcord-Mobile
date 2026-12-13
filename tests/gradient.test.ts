@@ -45,11 +45,17 @@ __d(function (g, r, i, a, module, exports) {
     r(10).fileFinishedImporting("modules/client_themes/ClientThemesConstants.tsx");
 }, 30, [10]);
 __d(function (g, r, i, a, module, exports) {
-    exports.dispatch = function (action) { globalThis.dispatched.push(action); };
+    // 本物の Discord のように、切り替えの操作で Store の中身が変わり、RESET_FOR_TEST で元に戻る
+    exports.dispatch = function (action) {
+        globalThis.dispatched.push(action);
+        var store = r(50).default;
+        if (action.type === "UPDATE_BACKGROUND_GRADIENT_PRESET") store.current = action.presetId == null ? null : { id: action.presetId };
+        if (action.type === "RESET_FOR_TEST") store.current = { id: 8 };
+    };
     exports.subscribe = function () {};
     exports.unsubscribe = function () {};
     exports._actionHandlers = {};
-}, 40, []);
+}, 40, [50]);
 __d(function (g, r, i, a, module, exports) {
     exports.default = { current: null, gradientPreset: function () { return this.current; }, getLinearGradient: function () { return { colors: ["#000000", "#010101"], angle: 10 }; } };
     r(10).fileFinishedImporting("modules/client_themes/ClientThemesBackgroundStore.tsx");
@@ -60,7 +66,7 @@ __d(function (g, r, i, a, module, exports) {
     exports.colorToHex = function (c) { return "#123456"; };
     r(10).fileFinishedImporting("modules/client_themes/native/ClientThemesUtils.tsx");
 }, 60, [10]);
-__r(20); __r(30); __r(40); __r(50); __r(60);
+__r(20); __r(30); __r(50); __r(40); __r(60);
 `;
 
 function boot(theme: Record<string, unknown>) {
@@ -108,8 +114,17 @@ test("オンにすると Aurora を書き換えて、Discord に切り替えを�
     assert.equal(JSON.stringify(ctx.dispatched.map((a: any) => [a.type, a.presetId])), JSON.stringify([["UPDATE_BACKGROUND_GRADIENT_PRESET", 12]]));
 
     const store = vm.runInContext("__r(50).default", ctx);
-    assert.equal(store.gradientPreset().id, 12, "Discord が戻していても、借りたプリセットを返す");
-    assert.equal(ctx.dispatched.length, 2, "戻されたのを見つけて流し直す");
+    const dispatcher = vm.runInContext("__r(40)", ctx);
+    assert.equal(store.gradientPreset().id, 12, "流したプリセットが使われている");
+
+    // ① 戻す操作は、流れる前に書き換える
+    dispatcher.dispatch({ type: "UPDATE_BACKGROUND_GRADIENT_PRESET", presetId: 8 });
+    assert.equal(ctx.dispatched.at(-1).presetId, 12);
+    assert.equal(store.current.id, 12);
+
+    // ② ほかの操作で戻されたら、すぐ流し直す
+    dispatcher.dispatch({ type: "RESET_FOR_TEST" });
+    assert.equal(store.current.id, 12, "戻されてもすぐ元に戻す");
     assert.equal(JSON.stringify(store.getLinearGradient()), JSON.stringify({ colors: ["#ffb15a", "#8a4dff"], angle: 45 }));
     const utils = vm.runInContext("__r(60)", ctx);
     assert.equal(utils.getGradientHexColors().length, 4);

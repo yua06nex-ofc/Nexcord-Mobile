@@ -11,7 +11,7 @@
 // UPDATE_BACKGROUND_GRADIENT_PRESET を流して、このプリセットを使わせる。
 // 流すのはこの iPhone の中だけの操作で、アカウントの設定は変えない。
 
-import { after, instead } from "../api/patcher";
+import { after, before, instead } from "../api/patcher";
 import { getSettings, updateSettings } from "../api/settings";
 import { describeDeep, isObject } from "../lib/describe";
 import { log } from "../logger";
@@ -44,6 +44,8 @@ export const gradientState = {
     dispatched: 0,
     /** Discord が戻したのを見つけて、流し直した回数 */
     restored: 0,
+    /** 戻す操作を流れる前に書き換えた回数 */
+    blocked: 0,
     /** 色の変換に届いた、グラデーション中の補足（3 つめの引数）の形 */
     contextSample: ""
 };
@@ -161,20 +163,55 @@ function withDispatcher(run: (dispatcher: any) => void) {
 
 function applyWhenReady(presetId: number) {
     withDispatcher(dispatcher => {
+        let ours = false;
         const apply = () => {
-            dispatcher.dispatch({ type: ACTION, presetId });
+            ours = true;
+            try {
+                dispatcher.dispatch({ type: ACTION, presetId });
+            } finally {
+                ours = false;
+            }
             gradientState.dispatched++;
             gradientState.status = `適用しました（プリセット ${presetId}）`;
         };
-        // Discord が別のプリセットに戻したら、もう一度流す（3 秒に 1 回まで、全部で 30 回まで）
+
+        // ① Discord がプリセットを切り替える操作（UPDATE_BACKGROUND_GRADIENT_PRESET）は、流れる前に Nexcord のものに書き換える
+        before(dispatcher, "dispatch", args => {
+            const action = args[0];
+            if (ours || !activeColors || !isObject(action) || action.type !== ACTION || action.presetId === presetId) return undefined;
+            noteRevert(`${ACTION}（${String(action.presetId)}）を書き換え`);
+            gradientState.blocked++;
+            return [{ ...action, presetId }, ...args.slice(1)];
+        });
+
+        // ② それ以外の操作（ログイン・アカウントの設定の同期など）で戻されたら、すぐ流し直す
+        after(dispatcher, "dispatch", args => {
+            if (ours || !activeColors) return undefined;
+            const current = rawPresetId();
+            if (current === undefined || current === presetId) return undefined;
+            const action = args[0];
+            noteRevert(isObject(action) && typeof action.type === "string" ? action.type : "不明な操作");
+            redispatch?.();
+            return undefined;
+        });
+
+        // 流し直しは 1 秒に 1 回まで。1 分に 20 回を超えたら、Discord とのけんかになっているので止める
         let last = 0;
+        const recent: number[] = [];
         redispatch = () => {
             const now = Date.now();
-            if (now - last < 3000 || gradientState.dispatched >= 30) return;
+            if (now - last < 1000) return;
+            while (recent.length && now - recent[0] > 60000) recent.shift();
+            if (recent.length >= 20) {
+                gradientState.status = "Discord が戻し続けるので、流し直しを止めました";
+                return;
+            }
             last = now;
+            recent.push(now);
             gradientState.restored++;
             setTimeoutSafe(apply, 0);
         };
+
         // ログインの処理が終わるとアカウントの設定で上書きされることがあるので、そのあとにもう一度流す
         const onOpen = () => {
             dispatcher.unsubscribe?.("CONNECTION_OPEN", onOpen);
@@ -184,6 +221,12 @@ function applyWhenReady(presetId: number) {
         setTimeoutSafe(apply, 0);
         if (!getSettings().gradientApplied) updateSettings(s => { s.gradientApplied = true; });
     });
+}
+
+/** 戻した操作の名前を診断に残す（同じものは数だけ数える） */
+const revertCauses = new Map<string, number>();
+function noteRevert(cause: string) {
+    revertCauses.set(cause, (revertCauses.get(cause) ?? 0) + 1);
 }
 
 function resetWhenReady() {
@@ -205,7 +248,8 @@ function setTimeoutSafe(fn: () => void, ms: number) {
 
 /** 診断用の 1 行 */
 export function gradientReport() {
-    const lines = [`グラデーション: ${gradientState.status} / 流した回数 ${gradientState.dispatched}（戻されて流し直し ${gradientState.restored}）`];
+    const lines = [`グラデーション: ${gradientState.status} / 流した回数 ${gradientState.dispatched}（戻す操作の書き換え ${gradientState.blocked}、戻されて流し直し ${gradientState.restored}）`];
+    if (revertCauses.size) lines.push(`  戻そうとした操作: ${[...revertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
     if (gradientState.contextSample) lines.push(`  グラデーション中の補足: ${gradientState.contextSample}`);
     if (gradientCalls.length) lines.push("  Discord のグラデーションの計算:\n" + gradientCalls.map(l => "    " + l).join("\n"));
@@ -296,10 +340,29 @@ function wrapUtils(path: string, exports: Record<string, any>) {
     }
 }
 
+let storeRef: Record<string, any> | undefined;
+let bypass = false;
+
+/** Discord が本当に使っているプリセットの番号（包む前の値）。分からなければ undefined */
+function rawPresetId(): number | null | undefined {
+    if (!storeRef || typeof storeRef.gradientPreset !== "function") return undefined;
+    bypass = true;
+    try {
+        const preset = storeRef.gradientPreset();
+        return isObject(preset) && typeof preset.id === "number" ? preset.id : null;
+    } catch {
+        return undefined;
+    } finally {
+        bypass = false;
+    }
+}
+
 function wrapStore(store: Record<string, any>) {
+    storeRef = store;
     if (typeof store.gradientPreset === "function") {
         instead(store, "gradientPreset", (args, original) => {
             const result = original(...args);
+            if (bypass) return result;
             record("Store.gradientPreset", args, isObject(result) ? { id: result.id, angle: result.angle } : result, undefined);
             if (!activeColors || !borrowed) return result;
             // Discord が別のもの（または無し）に戻していたら、借りたプリセットを返し、もう一度流す
