@@ -14,6 +14,7 @@ export interface ReactLike {
     useState<T>(initial: T | (() => T)): [T, (value: T | ((prev: T) => T)) => void];
     useEffect(effect: () => void | (() => void), deps?: unknown[]): void;
     useReducer(reducer: (state: number, action: unknown) => number, initial: number): [number, (action?: unknown) => void];
+    useRef<T>(initial: T): { current: T; };
     Fragment: unknown;
 }
 
@@ -34,8 +35,10 @@ export function h(type: unknown, props: unknown, ...children: unknown[]) {
 /** React の Fragment は Symbol.for("react.fragment") */
 export const Fragment = Symbol.for("react.fragment");
 
-const RN_PARTS = ["View", "Text", "ScrollView", "Switch", "Pressable", "Modal", "StyleSheet", "Linking", "TextInput", "Image", "ActivityIndicator"] as const;
+const RN_PARTS = ["View", "Text", "ScrollView", "Switch", "Pressable", "Modal", "StyleSheet", "Linking", "TextInput", "Image", "ActivityIndicator", "Animated", "Easing", "Keyboard", "KeyboardAvoidingView", "Dimensions"] as const;
 type RNPart = typeof RN_PARTS[number];
+/** なくても Nexcord の画面は出せる部品 */
+const OPTIONAL_PARTS: readonly RNPart[] = ["Linking", "TextInput", "Image", "ActivityIndicator", "Animated", "Easing", "Keyboard", "KeyboardAvoidingView", "Dimensions"];
 export type ReactNativeLike = Record<RNPart, any>;
 
 let rn: ReactNativeLike | undefined;
@@ -52,7 +55,7 @@ export function getReactNative(): ReactNativeLike {
             : part === "Linking" ? find(byProps("openURL", "canOpenURL"))
             : find(m => nameOf(m) === part);
     }
-    const missing = RN_PARTS.filter(p => !parts[p] && p !== "Linking" && p !== "TextInput" && p !== "Image" && p !== "ActivityIndicator");
+    const missing = RN_PARTS.filter(p => !parts[p] && !OPTIONAL_PARTS.includes(p));
     if (missing.length) throw new Error(`React Native の部品が見つかりません: ${missing.join(", ")}`);
     return rn = parts;
 }

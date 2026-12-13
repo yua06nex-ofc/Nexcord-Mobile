@@ -30,3 +30,13 @@ test("翻訳・解説・質問はチャンネルなしで頼める。要約は�
     assert.equal(buildPrompt({ kind: "ask", question: "元気？" }, undefined), "元気？");
     assert.throws(() => buildPrompt({ kind: "unread" }, undefined), /チャンネルを開いてから/);
 });
+
+test("チャット欄のボタンは、キーボードが出たらその上へ動く", async () => {
+    const { buttonShift, BUTTON_BOTTOM, typewriterStep } = await import("../src/js/plugins/mireiAI/motion");
+    assert.equal(buttonShift(0), 0);
+    assert.equal(buttonShift(336), BUTTON_BOTTOM - (336 + 64));
+    assert.ok(buttonShift(336) < 0, "上へ動く");
+    assert.equal(buttonShift(10), 0, "キーボードが低すぎるときは動かさない");
+    assert.equal(typewriterStep(30), 2);
+    assert.equal(typewriterStep(600), 10);
+});

@@ -1,0 +1,31 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Nexus Inc. NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// Mirei AI のボタンとバーの動きの数字（テストしやすいように画面から分けた）
+
+/** キーボードが出ていないときの、ボタンの画面の下からの位置（入力欄とホームバーの上） */
+export const BUTTON_BOTTOM = 104;
+/** キーボードの上から、ボタンまでの高さ（入力欄の分） */
+const ABOVE_KEYBOARD = 64;
+
+/** キーボードの高さに合わせて、ボタンを上へずらす量（下向きが正なので負の数） */
+export function buttonShift(keyboardHeight: number) {
+    if (!(keyboardHeight > 0)) return 0;
+    return Math.min(0, BUTTON_BOTTOM - (keyboardHeight + ABOVE_KEYBOARD));
+}
+
+/** 答えを 1 文字ずつ出すとき、25 ミリ秒ごとに増やす文字数（Windows 版と同じく 1.5 秒ほどで出し切る） */
+export function typewriterStep(length: number) {
+    return Math.max(2, Math.ceil(length / 60));
+}
+
+export type MireiState = "idle" | "thinking" | "replying";
+
+export const STATE_CAPTIONS: Record<MireiState, string> = {
+    idle: "メッセージをどうぞ。",
+    thinking: "考えています…",
+    replying: "返信を書いています。"
+};

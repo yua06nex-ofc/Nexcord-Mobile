@@ -38,6 +38,12 @@ export const settings = definePluginSettings({
     groqModel: { type: "string", label: "Groq のモデル", default: "openai/gpt-oss-120b" },
     openrouterKey: { type: "string", secret: true, label: "OpenRouter の API キー", default: "" },
     openrouterModel: { type: "string", label: "OpenRouter のモデル", default: "openrouter/free" },
+    showChatButton: {
+        type: "boolean",
+        label: "チャット欄に Mirei のボタンを出す",
+        description: "入力欄の右上に浮かぶ雲のボタン。押すと Mirei のバーが開きます",
+        default: true
+    },
     allowDMs: {
         type: "boolean",
         label: "DM とグループ DM も読む",

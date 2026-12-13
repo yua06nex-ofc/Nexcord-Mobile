@@ -14,6 +14,14 @@ import { themeReport, themeState } from "./theme";
 import { messageEventsState } from "./api/messageEvents";
 import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
+import { chatInputState } from "./plugins/mireiAI/chatInput";
+
+function chatInputReport() {
+    const { wrapped, mounted } = chatInputState;
+    return wrapped.length
+        ? `入力欄に合わせて出す（包んだ部品 ${wrapped.join(", ")} / いま出ている入力欄 ${mounted}）`
+        : "入力欄の部品が見つからないので、チャンネルを開いている間に出す";
+}
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
 
 declare const NEXCORD_VERSION: string;
@@ -60,6 +68,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("テーマ", `変換 ${themeState.resolver} / 置き換え ${themeState.replaced} 回`);
     add("送信前の処理", messageEventsState.status);
     add("動いているプラグイン", plugins.filter(p => isRunning(p.name)).map(p => p.name).join(", ") || "なし");
+    if (isRunning("MireiAI")) add("Mirei のボタン", chatInputReport());
 
     const reg = getRegistry();
     if (reg) {
@@ -117,6 +126,8 @@ export function collectSettingsDetails() {
     lines.push(`設定まわりのパス: ${paths.length} 個`);
 
     lines.push(`設定の入口: 定義 ${entryState.config} / 一覧 ${entryState.overview} / 開発者設定 ${entryState.dev}`);
+    lines.push(`Mirei のボタン: ${chatInputReport()}`);
+    if (chatInputState.seen.length) lines.push("  入力欄まわりのファイル:\n" + chatInputState.seen.map(l => "    " + l).join("\n"));
     if (entryState.sample) lines.push(`  見本の項目: ${entryState.sample}`);
     if (entryState.parents) lines.push(`  既存の項目の parent: ${entryState.parents}`);
     if (entryState.node) lines.push(`  一覧の node: ${entryState.node}`);

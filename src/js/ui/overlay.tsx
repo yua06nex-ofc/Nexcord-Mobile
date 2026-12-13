@@ -14,6 +14,19 @@ import { Fragment, getReact, getReactNative, h } from "./react";
 import { SettingsPanel } from "./SettingsPanel";
 
 let open = false;
+/** プラグインが Discord の画面の上に重ねる部品（Mirei AI のチャット欄のボタンなど） */
+const layers = new Map<string, () => unknown>();
+
+/** Discord の画面の上に部品を重ねる。外すための関数を返す */
+export function addOverlayLayer(name: string, Component: () => unknown) {
+    layers.set(name, Component);
+    emit();
+    return () => {
+        if (layers.get(name) !== Component) return;
+        layers.delete(name);
+        emit();
+    };
+}
 let mounted = 0;
 const listeners = new Set<() => void>();
 
@@ -80,7 +93,9 @@ function NexcordOverlay() {
     }, []);
 
     const { Modal } = getReactNative();
-    return (
+    const Boundary = getBoundary();
+    return h(Fragment, null,
+        ...[...layers].map(([name, Layer]) => h(Boundary, { key: name }, h(Layer, null))),
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeSettings}>
             {open ? <SettingsPanel onClose={closeSettings} /> : null}
         </Modal>
