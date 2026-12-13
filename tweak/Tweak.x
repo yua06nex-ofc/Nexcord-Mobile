@@ -8,10 +8,9 @@
 // Discord の React Native には JS の読み込み口が 2 種類あり、両方に対応する。
 //
 //   新方式（RCTInstance、bridgeless）：Discord 357 以降はこちら（Info.plist の RCTNewArchEnabled）
-//     Discord 本体 → 前置き＋nexcord.js の順に実行する。
-//     本体より先に実行すると、本体が読み込まれる前に溜まっていた処理（アプリ画面の起動など）が
-//     先に流れてしまい、起動に失敗するため。本体の実行後でも、React の最初の描画より前には間に合う。
-//   旧方式（RCTCxxBridge）：前置き → nexcord.js → Discord 本体 の順に実行する。
+//     前置き＋nexcord.js → Discord 本体 → 後置き（after-main.js）の順に実行する。
+//     本体より先に動くことで、Metro のモジュール定義（__d）を横取りして一覧を作れる。
+//   旧方式（RCTCxxBridge）：前置き＋nexcord.js → Discord 本体 の順に実行する。
 //
 // Logos は internal 生成器を使う（Makefile）。CydiaSubstrate に頼らず ObjC ランタイムで差し替えるので、
 // 脱獄なしで IPA に組み込んでもそのまま動く。
@@ -55,6 +54,19 @@ static void ScheduleHealthyMark(void) {
     });
 }
 
+static NXScriptSource *MakeSource(NSString *name, NSData *data) {
+    NXScriptSource *source = [NXScriptSource new];
+    source.url = [NSURL URLWithString:[@"nexcord://" stringByAppendingString:name]];
+    source.data = data;
+    source.length = data.length;
+    return source;
+}
+
+/** Discord 本体の後に実行する短い JS。nexcord.js が登録した後処理を呼ぶ */
+static NSData *AfterMainScript(void) {
+    return [@"try{var f=globalThis.__NEXCORD_AFTER_MAIN__;if(typeof f===\"function\")f()}catch(e){}" dataUsingEncoding:NSUTF8StringEncoding];
+}
+
 /** 前置き＋nexcord.js を 1 本の JS にまとめる。出さない場合は nil */
 static NSData *BuildScript(NSString *path) {
     NXSafeReason safe = NXBeginBoot();
@@ -83,22 +95,34 @@ static NSData *BuildScript(NSString *path) {
 %hook RCTInstance
 
 - (void)_loadScriptFromSource:(id)source {
-    @synchronized ([NXScriptSource class]) { gBundlesScheduled++; }
-    %orig;
-
     // 1 つの RCTInstance につき 1 回だけ（Discord が後から別の JS を読み込んでも重ねない）
-    if (objc_getAssociatedObject(self, &kInjectedKey)) return;
+    if (objc_getAssociatedObject(self, &kInjectedKey)) {
+        @synchronized ([NXScriptSource class]) { gBundlesScheduled++; }
+        %orig;
+        return;
+    }
     objc_setAssociatedObject(self, &kInjectedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     NXStatusSet(@"path", @"bridgeless");
 
+    // 読み込みは頼んだ順に、JS スレッドで 1 本ずつ進む。
+    // nexcord.js の読み込みが終わると、本体待ちで溜まっていた処理（画面の起動やイベント）も流れ出すが、
+    // それらは JS スレッドの待ち行列の後ろに並ぶので、Discord 本体と後置きより後に動く（RN 0.86 の
+    // ReactInstance::loadScript と BufferedRuntimeExecutor::flush で確認）。
     NSData *script = BuildScript(@"bridgeless");
     if (script) {
-        NXScriptSource *ours = [NXScriptSource new];
-        ours.url = [NSURL URLWithString:@"nexcord://nexcord.js"];
-        ours.data = script;
-        ours.length = script.length;
+        @synchronized ([NXScriptSource class]) { gBundlesScheduled++; }
+        %orig(MakeSource(@"nexcord.js", script));
+    }
+
+    @synchronized ([NXScriptSource class]) { gBundlesScheduled++; }
+    %orig;
+
+    if (script) {
+        // Discord 本体の後に、nexcord.js が登録した後処理（設定画面などの準備）を呼ぶ。
+        // 読み終えた知らせは、例外なく実行できた JS についてだけ届く。nexcord.js が失敗すると数が 1 つ足りず、
+        // この後置きの番号まで届かないので、「実行済み」と区別できる
         @synchronized ([NXScriptSource class]) { gScriptBundleIndex = ++gBundlesScheduled; }
-        %orig(ours);
+        %orig(MakeSource(@"after-main.js", AfterMainScript()));
     }
     ScheduleHealthyMark();
 }
@@ -125,6 +149,7 @@ static NSData *BuildScript(NSString *path) {
     }
 
     %orig;
+    if (ours) %orig(AfterMainScript(), [NSURL URLWithString:@"nexcord://after-main.js"], async);
     ScheduleHealthyMark();
 }
 
@@ -167,7 +192,7 @@ static NSData *BuildScript(NSString *path) {
     }
     if (!hooked) NXLog(@"JS の読み込み口が見つかりません。Discord の仕組みが変わった可能性があります");
 
-    // RCTInstance は JS を読み終えるたびにこの知らせを出す。2 本目（nexcord.js）が来たら実行済み
+    // RCTInstance は JS を例外なく読み終えるたびにこの知らせを出す。後置きの番号まで届いたら、nexcord.js も実行済み
     [[NSNotificationCenter defaultCenter] addObserverForName:@"RCTInstanceDidLoadBundle" object:nil queue:nil usingBlock:^(NSNotification *note) {
         NSInteger loaded, expected;
         @synchronized ([NXScriptSource class]) {

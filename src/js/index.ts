@@ -4,7 +4,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// NexcordTweak が Discord の JS の直後（新方式）または直前（旧方式）にこのファイルを実行する。
+// NexcordTweak が Discord の JS（main.jsbundle）の直前にこのファイルを実行し、直後に後置きで
+// __NEXCORD_AFTER_MAIN__ を呼ぶ。
+//   直前：Metro の __d を横取りして、モジュールの一覧を作り始める（metro/hook.ts）
+//   直後：Discord の準備ができてから動かすもの（診断など）
+// 古い tweak（0.0.2）は Discord の直後にこのファイルを実行するので、そのときはすぐに後処理まで進める。
 // ここで例外が漏れると Discord ごと落ちるので、すべて try で包む。
 
 import * as patcher from "./api/patcher";
@@ -30,7 +34,29 @@ interface NativeInfo {
 
 const DIAGNOSTICS_DELAY_MS = 4000;
 
+function afterMain(native: NativeInfo | undefined) {
+    log("info", `Discord の準備ができました（モジュール ${metro.getRegistry()?.size ?? 0} 個）`);
+    if (!native?.showDiagnostics) return;
+
+    // 起動直後は画面がまだないので、少し待ってから出す
+    const timer = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; }).setTimeout;
+    const run = () => {
+        try {
+            const { report, shown } = showDiagnostics(native);
+            log("info", "診断\n" + report);
+            if (!shown) log("warn", "AlertManager が見つからず、診断を表示できませんでした");
+        } catch (err) {
+            log("error", "診断に失敗しました", err);
+        }
+    };
+    if (timer) timer(run, DIAGNOSTICS_DELAY_MS);
+    else run();
+}
+
 function main() {
+    // 何よりも先に。Discord の JS が __d を入れる前でないと意味がない
+    const early = metro.installMetroHook();
+
     const native = (globalThis as { __NEXCORD_NATIVE__?: NativeInfo; }).__NEXCORD_NATIVE__;
 
     const nexcord = {
@@ -49,21 +75,18 @@ function main() {
     log("info", t("boot.loaded", { version: NEXCORD_VERSION }), native ? `tweak ${native.tweakVersion} / ${native.loadPath ?? "-"} / ${native.bundleSource}` : "tweak なし");
     if (failed.length) log("warn", t("boot.pluginFailed", { count: failed.length }));
 
-    if (native?.showDiagnostics) {
-        // 起動直後は画面がまだないので、少し待ってから出す
-        const timer = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; }).setTimeout;
-        const run = () => {
-            try {
-                const { report, shown } = showDiagnostics(native);
-                log("info", "診断\n" + report);
-                if (!shown) log("warn", "AlertManager が見つからず、診断を表示できませんでした");
-            } catch (err) {
-                log("error", "診断に失敗しました", err);
-            }
-        };
-        if (timer) timer(run, DIAGNOSTICS_DELAY_MS);
-        else run();
-    }
+    let afterDone = false;
+    const runAfterMain = () => {
+        if (afterDone) return;
+        afterDone = true;
+        try {
+            afterMain(native);
+        } catch (err) {
+            log("error", "後処理に失敗しました", err);
+        }
+    };
+    if (early) (globalThis as { __NEXCORD_AFTER_MAIN__?: () => void; }).__NEXCORD_AFTER_MAIN__ = runAfterMain;
+    else runAfterMain();
 }
 
 try {

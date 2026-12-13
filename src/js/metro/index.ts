@@ -7,7 +7,12 @@
 // Discord の JS は Metro でまとめられている。各モジュールの中身（exports）を探す。
 // Windows 版の findByProps / findByCode に相当するもの。
 // 正規表現でソースを書き換える方式は Hermes のバイトコードでは使えないので、
-// すでに初期化済みのモジュールの exports を調べて、関数を差し替える（api/patcher.ts）方式をとる。
+// 初期化済みのモジュールの exports を調べて、関数を差し替える（api/patcher.ts）方式をとる。
+// モジュールの一覧は hook.ts が __d を横取りして作る。
+
+import { onModuleInitialized, requireModule, tracked } from "./hook";
+
+export { hookState, installMetroHook, onModuleInitialized, requireModule } from "./hook";
 
 export interface ModuleRecord {
     publicModule?: { exports?: unknown; };
@@ -31,8 +36,8 @@ export function isMap(value: unknown): value is Map<unknown, any> {
 }
 
 function wrap(kind: string, store: RecordStore): Registry {
-    if (isMap(store)) return { kind, size: store.size, entries: () => store.entries() };
-    return { kind, size: Object.keys(store).length, entries: () => Object.entries(store) };
+    if (isMap(store)) return { kind, get size() { return store.size; }, entries: () => store.entries() };
+    return { kind, get size() { return Object.keys(store).length; }, entries: () => Object.entries(store) };
 }
 
 function isStore(value: unknown): value is RecordStore {
@@ -50,7 +55,8 @@ let registry: Registry | null | undefined;
 
 /** Metro のモジュール一覧を返す。見つからなければ null */
 export function getRegistry(): Registry | null {
-    if (registry !== undefined) return registry;
+    if (registry) return registry;
+    if (tracked.size > 0) return registry = wrap("nexcord（__d の横取り）", tracked);
     const g = globalThis as { modules?: unknown; __r?: { getModules?: () => unknown; }; };
     registry = null;
     try {
@@ -67,7 +73,7 @@ export function getRegistry(): Registry | null {
 
 /** テストや診断のために、一覧を差し替える */
 export function setRegistryForTesting(store: RecordStore | null) {
-    registry = store ? wrap("test", store) : null;
+    registry = store ? wrap("test", store) : undefined;
 }
 
 export type Filter = (exports: any) => boolean;
@@ -144,4 +150,43 @@ export function countInitialized() {
     let count = 0;
     for (const [, rec] of reg.entries()) if (rec?.isInitialized) count++;
     return count;
+}
+
+/** Discord のファイルのパスでモジュールを探す（必要なら初期化する）。パスが分かる場合だけ使える */
+export function findByFilePath(path: string, initialize = true): any {
+    for (const mod of tracked.values()) {
+        if (mod.filePath !== path) continue;
+        if (mod.isInitialized) return mod.publicModule?.exports;
+        return initialize ? requireModule(mod.id) : undefined;
+    }
+    return undefined;
+}
+
+function matchExports(filter: Filter, exports: any) {
+    if (exports == null) return undefined;
+    if (safeTest(filter, exports)) return exports;
+    if (exports.default != null && safeTest(filter, exports.default)) return exports.default;
+    return undefined;
+}
+
+/**
+ * 条件に合うモジュールが初期化されたら callback を呼ぶ（すでにあればすぐ呼ぶ）。1 回だけ。
+ * Discord の画面のモジュールは、その画面を初めて開いたときに初期化されることが多い。
+ */
+export function waitFor(filter: Filter, callback: (exports: any) => void) {
+    const existing = find(filter);
+    if (existing !== undefined) {
+        callback(existing);
+        return () => { };
+    }
+    let done = false;
+    const off = onModuleInitialized(mod => {
+        if (done) return;
+        const hit = matchExports(filter, mod.publicModule?.exports);
+        if (hit === undefined) return;
+        done = true;
+        off();
+        callback(hit);
+    });
+    return () => { done = true; off(); };
 }

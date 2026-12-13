@@ -7,7 +7,8 @@
 // 実機の Discord の中身を調べて報告する。開発中に、Discord のどこへ手を入れられるかを確かめるため。
 // 何も書き換えず、見るだけ。
 
-import { byProps, countInitialized, find, getRegistry, isMap, nameOf } from "./metro";
+import { byProps, countInitialized, find, getRegistry, hookState, isMap, nameOf, requireModule } from "./metro";
+import { defineStats, tracked } from "./metro/hook";
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
 
 declare const NEXCORD_VERSION: string;
@@ -46,10 +47,10 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("RN", rn ? `${rn.major}.${rn.minor}.${rn.patch}${rn.prerelease ? "-" + rn.prerelease : ""}` : "?");
     add("iOS", constants?.osVersion ?? "?");
 
-    add("__r", `${typeof g.__r} [${safe(() => Object.keys(g.__r ?? {}).join(","), "")}]`);
-    add("__d / __c", `${typeof g.__d} / ${typeof g.__c}`);
-    add("globalThis.modules", describe(g.modules));
-    add("fileFinishedImporting", typeof g.fileFinishedImporting);
+    add("__d の横取り", `${hookState()}（呼ばれた数 ${defineStats.calls}、引数の数 ${JSON.stringify(defineStats.argCounts)}）`);
+    add("4 つめ以降の引数", `${JSON.stringify(defineStats.extraArgTypes)} ${defineStats.extraArgSamples.join(" | ")}`);
+    const withPath = safe(() => [...tracked.values()].filter(m => m.filePath).length, 0);
+    add("パス付きモジュール", withPath);
 
     const reg = getRegistry();
     if (reg) {
@@ -91,24 +92,55 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
         add("モジュール一覧", "見つからない");
     }
 
-    const interesting = safe(() => Object.getOwnPropertyNames(globalThis)
-        .filter(k => /^__|^RN\$|module|metro|discord|dcd|import|bunny|kettu|vendetta/i.test(k))
-        .slice(0, 40)
-        .join(", "), "");
-    add("気になるグローバル", interesting);
+    if (!reg) {
+        add("globalThis.modules", describe(g.modules));
+        add("ネイティブモジュール", NATIVE_MODULES.map(n => `${n}${getNativeModule(n) ? "○" : "×"}`).join(" "));
+    }
 
-    add("ネイティブモジュール", NATIVE_MODULES.map(n => `${n}${getNativeModule(n) ? "○" : "×"}`).join(" "));
+    return lines.join("\n");
+}
 
+/** 設定画面まわりのモジュールを詳しく調べる（コピー用の長い報告） */
+export function collectSettingsDetails() {
+    const lines: string[] = [];
+    const paths = [...tracked.values()].filter(m => m.filePath && /user_settings|settings\/|Settings/.test(m.filePath));
+    lines.push(`設定まわりのパス: ${paths.length} 個`);
+
+    const targets = /user_settings\/(core|overview)\/native\/|SettingsNavigator|SettingsOverviewScreen|SettingRenderer|settingConstants|SettingsSearch/;
+    for (const mod of paths.slice(0, 400)) {
+        const path = mod.filePath!;
+        if (!targets.test(path)) {
+            lines.push(`  ${String(mod.id)} ${path}`);
+            continue;
+        }
+        // 中身も見たいものは初期化して export を並べる
+        const exports = safe(() => mod.isInitialized ? mod.publicModule?.exports : requireModule(mod.id), undefined) as any;
+        const keys = safe(() => exports && typeof exports === "object" || typeof exports === "function" ? Object.keys(exports).slice(0, 30) : [], [] as string[]);
+        const def = safe(() => nameOf(exports?.default) ?? typeof exports?.default, "");
+        lines.push(`* ${String(mod.id)} ${path} → [${keys.join(",")}] default=${def}`);
+    }
+    if (!paths.length) {
+        // パスがない場合は、初期化済みの export に Setting を含むものを並べる
+        for (const mod of tracked.values()) {
+            if (!mod.isInitialized) continue;
+            const exports = mod.publicModule?.exports as any;
+            if (!exports || typeof exports !== "object") continue;
+            const keys = safe(() => Object.keys(exports), [] as string[]);
+            if (keys.some(k => /setting/i.test(k))) lines.push(`  ${String(mod.id)} [${keys.slice(0, 20).join(",")}]`);
+            if (lines.length > 200) break;
+        }
+    }
     return lines.join("\n");
 }
 
 /** 診断を集めてアラートで見せる。「コピー」でクリップボードに入れる */
 export function showDiagnostics(native: Parameters<typeof collectDiagnostics>[0]) {
     const report = collectDiagnostics(native);
-    const shown = showNativeAlert("Nexcord 診断", report, ["閉じる", "コピー"], index => {
-        if (index !== 1) return;
-        const via = copyToClipboard(report);
-        showNativeAlert("Nexcord 診断", via ? "コピーしました。" : "コピーできませんでした。スクリーンショットを撮ってください。", ["OK"]);
+    const shown = showNativeAlert("Nexcord 診断", report, ["閉じる", "コピー", "詳細をコピー"], index => {
+        if (index !== 1 && index !== 2) return;
+        const text = index === 2 ? report + "\n\n" + safe(collectSettingsDetails, "詳細を集められませんでした") : report;
+        const via = copyToClipboard(text);
+        showNativeAlert("Nexcord 診断", via ? `コピーしました（${text.length} 文字）。` : "コピーできませんでした。スクリーンショットを撮ってください。", ["OK"]);
     });
     return { report, shown };
 }
