@@ -48,18 +48,20 @@ __d(function (g, r, i, a, module, exports) { exports.fileFinishedImporting = fun
 __d(function (g, r, i, a, module, exports) {
     function AccountIcon() {}
     exports.SETTING_RENDERER_CONFIG = {
-        ACCOUNT: { type: "route", title: function () { return "Account"; }, IconComponent: AccountIcon, usePredicate: function () { return true; }, screen: { route: "ACCOUNT", getComponent: function () { return function Account() {}; } } },
+        ACCOUNT: { type: "route", useTitle: function () { return "Account"; }, parent: null, IconComponent: AccountIcon, usePredicate: function () { return true; }, screen: { route: "ACCOUNT", getComponent: function () { return function Account() {}; } } },
         THEME: { type: "toggle", title: function () { return "Theme"; }, useValue: function () { return true; } }
     };
     r(10).fileFinishedImporting("modules/user_settings/core/native/SettingsRendererConfig.tsx");
 }, 11, [10]);
-// 設定の一覧の画面（sections は使い回される配列）
+// 設定の一覧の画面（Discord 357 の形：SearchableSettingsList に木の節を渡し、見出しはフックが返す）
 __d(function (g, r, i, a, module, exports) {
     var React = r(0);
-    var sections = [{ label: "アカウント", settings: ["ACCOUNT"] }, { label: "アプリ", settings: ["THEME"] }];
-    function SettingsList() {}
-    function SettingsOverviewScreen() { return React.createElement("View", null, React.createElement(SettingsList, { sections: sections })); }
+    var sections = [{ useTitle: function () { return "アカウント設定"; }, settings: ["ACCOUNT"] }, { useTitle: function () { return "アプリ"; }, settings: ["THEME"] }];
+    var overviewNode = { type: "list", useSections: function () { return sections; } };
+    function SearchableSettingsList() {}
+    function SettingsOverviewScreen() { return React.createElement(SearchableSettingsList, { node: overviewNode }); }
     exports.default = SettingsOverviewScreen;
+    exports.__node = overviewNode;
     r(10).fileFinishedImporting("modules/user_settings/overview/native/SettingsOverviewScreen.tsx");
 }, 12, [0, 10]);
 // どんな名前にも値を返す Proxy（Discord の遅延読み込みの入れ物に似せたもの）。先に初期化される
@@ -109,12 +111,17 @@ test("Discord の設定に Nexcord の項目と見出しが足される", { skip
     assert.equal(typeof entry.screen.getComponent(), "function");
     assert.equal(entry.usePredicate(), true, "見本にある usePredicate も用意する");
 
-    // 一覧の画面を開く（描く）と、見出しが先頭に入る。何度描いても 1 回だけ
+    assert.equal(entry.useTitle(), "Nexcord");
+    assert.equal(entry.parent, null);
+
+    // 一覧の画面を開く（描く）と、見出しのフックが包まれ、先頭に「Nexcord」が入る。何度描いても 1 回だけ
     const screen = vm.runInContext("__r(12)", ctx);
-    const sectionsOf = () => screen.default().props.children.props.sections;
-    sectionsOf();
-    const sections = sectionsOf();
-    assert.deepEqual(JSON.parse(JSON.stringify(sections[0])), { label: "Nexcord", settings: ["NEXCORD"] });
+    screen.default();
+    screen.default();
+    const sections = screen.__node.useSections();
+    screen.__node.useSections();
+    assert.equal(sections[0].useTitle(), "Nexcord");
+    assert.deepEqual([...sections[0].settings], ["NEXCORD"]);
     assert.equal(sections.filter((s: any) => s.settings.includes("NEXCORD")).length, 1);
     assert.equal(sections.length, 3);
 });
@@ -123,5 +130,6 @@ test("設定でオフにすると、Discord の設定には何も足さない", 
     const { ctx, nexcord } = boot({ plugins: {}, settingsEntry: false });
     assert.equal(nexcord.metro.findByProps("SETTING_RENDERER_CONFIG").SETTING_RENDERER_CONFIG.NEXCORD, undefined);
     const screen = vm.runInContext("__r(12)", ctx);
-    assert.equal(screen.default().props.children.props.sections.length, 2);
+    screen.default();
+    assert.equal(screen.__node.useSections().length, 2);
 });

@@ -35,6 +35,9 @@ export const entryState = {
     overview: "未発見",
     inserted: false,
     outline: "",
+    /** 一覧の画面に渡される node の中身と、既存の項目の parent（診断用） */
+    node: "",
+    parents: "",
     /** 設定画面まわりのモジュールの export（初期化されたときに記録する） */
     modules: [] as string[]
 };
@@ -81,6 +84,7 @@ export function buildEntry(sample: Record<string, any> | undefined) {
         screen: { route: ROUTE_KEY, getComponent: () => NexcordSettingsScreen }
     };
     if (sample) {
+        if ("parent" in sample) entry.parent = null;
         if ("useTitle" in sample) entry.useTitle = () => TITLE;
         if ("icon" in sample && !("IconComponent" in sample)) entry.icon = { uri: NEXCORD_ICON_URI };
         if ("usePredicate" in sample) entry.usePredicate = () => true;
@@ -103,6 +107,12 @@ export function addRendererConfig(exports: any) {
     const sample = pickSample(config);
     if (sample) entryState.sample = describeEntry(sample);
     const entry = buildEntry(sample);
+    // 一覧のいちばん上の項目（アイコン付き）と同じ親にする。親から一覧が組まれる作りなら、これで並ぶ
+    const top = config.ACCOUNT ?? Object.values(config).find((v: any) => isObject(v) && v.IconComponent && v.type === "route");
+    if (isObject(top) && "parent" in top) entry.parent = top.parent;
+    entryState.parents = ["ACCOUNT", "ACCOUNT_USERNAME", "DEVICES", "CLIPS"].filter(k => config[k])
+        .map(k => `${k}.parent=${describeDeep(config[k].parent, 2)}`).join(" / ");
+    configRef = config;
     try {
         config[ROUTE_KEY] = entry;
     } catch { }
@@ -118,6 +128,99 @@ export function addRendererConfig(exports: any) {
     entryState.config = ok ? (sample ? "追加済み" : "追加済み（見本なし）") : "追加できず";
     log(ok ? "info" : "warn", `Discord の設定に Nexcord の項目を${ok ? "足しました" : "足せませんでした"}`);
     return ok;
+}
+
+let configRef: Record<string, any> | undefined;
+
+/** 診断用：値の中身を浅く書き出す */
+export function describeDeep(value: unknown, depth = 2): string {
+    if (value === null) return "null";
+    if (typeof value === "string") return JSON.stringify(value).slice(0, 40);
+    if (typeof value === "function") return `fn:${value.name || "?"}`;
+    if (Array.isArray(value)) return `[${value.length}| ${value.slice(0, 3).map(v => describeDeep(v, depth - 1)).join(", ")}]`;
+    if (isObject(value)) {
+        if (depth <= 0) return "{…}";
+        if ("$$typeof" in value) return `<${nameOf((value as any).type) ?? "?"}>`;
+        return "{" + Object.keys(value).slice(0, 15).map(k => `${k}:${describeDeep(value[k], depth - 1)}`).join(", ") + "}";
+    }
+    return String(value);
+}
+
+/** 設定の項目のキーが並んだ配列か */
+function isKeyList(value: unknown) {
+    return Array.isArray(value) && value.length > 0 && value.every(v => typeof v === "string")
+        && (!configRef || value.some(v => v in configRef!));
+}
+
+/** 見出しの配列（[{ 見出し, 項目のキーの配列 }, …]）か */
+function isSectionArray(value: unknown): value is Record<string, any>[] {
+    return Array.isArray(value) && value.length > 0 && value.every(isObject)
+        && value.some(section => Object.values(section).some(isKeyList));
+}
+
+/** 既存の見出しをまねて「Nexcord」の見出しを作り、先頭に入れる。入れた配列（または同じ配列）を返す */
+function addSectionTo(sections: Record<string, any>[]) {
+    if (sections.some(sectionHasKey)) return sections;
+    const sample = sections.find(section => Object.values(section).some(isKeyList))!;
+    const section: Record<string, any> = {};
+    for (const [key, value] of Object.entries(sample)) {
+        if (isKeyList(value)) section[key] = [ROUTE_KEY];
+        else if (typeof value === "string") section[key] = /label|title|header|name/i.test(key) ? TITLE : "nexcord";
+        else if (typeof value === "function" && /title|label|header|name/i.test(key)) section[key] = () => TITLE;
+        else if (typeof value === "function" && /predicate|visible|enabled/i.test(key)) section[key] = () => true;
+        else if (typeof value === "boolean" || typeof value === "number") section[key] = value;
+    }
+    entryState.overview = "表示中";
+    entryState.inserted = true;
+    try {
+        sections.unshift(section);
+        return sections;
+    } catch {
+        return [section, ...sections];
+    }
+}
+
+const WRAPPED = Symbol.for("nexcord.settingsEntry.wrapped");
+
+/**
+ * 一覧の画面に渡される node（設定の木の節）から、見出しの配列を探して「Nexcord」を足す。
+ * 配列がそのまま入っていればそこへ、見出しを返す関数（useSections など）なら戻り値へ足す。
+ */
+export function injectIntoNode(node: unknown, depth = 3): boolean {
+    if (typeof node === "string" && configRef?.[node]) node = configRef[node];
+    if (!isObject(node) || depth < 0) return false;
+    for (const key of Object.keys(node)) {
+        const value = node[key];
+        if (isSectionArray(value)) {
+            const result = addSectionTo(value);
+            if (result !== value) { try { node[key] = result; } catch { } }
+            return true;
+        }
+    }
+    let wrapped = false;
+    for (const key of Object.keys(node)) {
+        const value = node[key];
+        if (typeof value !== "function" || !/section|children|items|settings|rows/i.test(key)) continue;
+        if (value[WRAPPED]) { wrapped = true; continue; }
+        const replacement = function (this: unknown, ...args: unknown[]) {
+            const result = value.apply(this, args);
+            try {
+                return isSectionArray(result) ? addSectionTo(result) : result;
+            } catch {
+                return result;
+            }
+        };
+        Object.defineProperty(replacement, WRAPPED, { value: true });
+        try {
+            node[key] = replacement;
+            wrapped = node[key] === replacement || wrapped;
+        } catch { }
+    }
+    if (wrapped) return true;
+    for (const key of Object.keys(node)) {
+        if (isObject(node[key]) && !("$$typeof" in node[key]) && injectIntoNode(node[key], depth - 1)) return true;
+    }
+    return false;
 }
 
 interface Node { type?: unknown; props?: Record<string, any>; }
@@ -169,6 +272,17 @@ function sectionHasKey(section: unknown) {
 export function insertSection(tree: unknown) {
     if (!entryState.config.startsWith("追加済み") || !getSettings().settingsEntry) return;
     if (!entryState.outline) entryState.outline = outlineTree(tree);
+
+    // Discord 357：SearchableSettingsList に設定の木の節（node）を渡す作り
+    const nodeHolder = findInTree(tree, node => node.props?.node != null);
+    if (nodeHolder) {
+        const node = nodeHolder.props!.node;
+        if (!entryState.node) entryState.node = describeDeep(typeof node === "string" ? configRef?.[node] ?? node : node, 3);
+        if (!injectIntoNode(node) && !entryState.inserted) entryState.overview = "node の中に見出しが見つからない";
+        else if (!entryState.inserted) entryState.overview = "見出しの関数を包んだ（まだ呼ばれていない）";
+        return;
+    }
+
     const holder = findInTree(tree, node => Array.isArray(node.props?.sections));
     if (!holder) {
         entryState.overview = "sections が見つからない";
