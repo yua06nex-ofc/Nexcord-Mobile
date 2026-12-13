@@ -50,7 +50,9 @@ export const gradientState = {
     contextPatched: 0,
     contextCopied: 0,
     /** 色の変換に届いた、グラデーション中の補足（3 つめの引数）の形 */
-    contextSample: ""
+    contextSample: "",
+    /** 生の色の表（RawColor）の Aurora の色の差し替え */
+    raw: "まだ"
 };
 
 /** いま使うグラデーションの色（オフなら null） */
@@ -77,6 +79,35 @@ export function gradientTokenColor(name: string): string | undefined {
     if (!match) return undefined;
     const index = Number(match[1]) - 1;
     return activeColors[Math.min(index, activeColors.length - 1)];
+}
+
+/**
+ * 生の色の表（RawColor / unsafe_rawColors）の BG_GRADIENT_AURORA_n を Nexcord の色にする。
+ * v0.0.18 の実機で、プリセットの色の名前は色の変換（resolveSemanticColor）を通らず、
+ * この表から直接読まれていると分かった（テーマ情報の primary #062053 が AURORA の生の色）。
+ * 書き換えた数を返す
+ */
+export function patchGradientRawColors(map: Record<string, any>): number {
+    if (!activeColors) return 0;
+    let changed = 0;
+    const previous: string[] = [];
+    for (const name of Object.keys(map).sort()) {
+        if (!BORROWED.test(name) || typeof map[name] !== "string") continue;
+        const color = gradientTokenColor(name)!;
+        previous.push(`${name.slice(-1)}=${map[name]}`);
+        try {
+            map[name] = color;
+            if (map[name] === color) changed++;
+        } catch { }
+    }
+    if (previous.length) {
+        gradientState.raw = changed
+            ? `AURORA を ${changed} 色差し替え（元 ${previous.join(" ")}）`
+            : `差し替えできず（${previous.join(" ")}）`;
+    } else if (gradientState.raw === "まだ") {
+        gradientState.raw = "表に AURORA の色がない";
+    }
+    return changed;
 }
 
 export function gradientActive() {
@@ -255,6 +286,7 @@ export function gradientReport() {
     const lines = [`グラデーション: ${gradientState.status} / 流した回数 ${gradientState.dispatched}（戻す操作の書き換え ${gradientState.blocked}、戻されて流し直し ${gradientState.restored}）`];
     if (revertCauses.size) lines.push(`  戻そうとした操作: ${[...revertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
+    lines.push(`  生の色の表: ${gradientState.raw}`);
     lines.push(`  テーマ情報の色の書き換え: ${gradientState.contextPatched} 回（作り直し ${gradientState.contextCopied} 回）`);
     if (gradientState.contextSample) lines.push(`  グラデーション中の補足（書き換え前）: ${gradientState.contextSample}`);
     if (gradientCalls.length) lines.push("  Discord のグラデーションの計算:\n" + gradientCalls.map(l => "    " + l).join("\n"));

@@ -33,6 +33,8 @@ __d(function (g, r, i, a, module, exports) { exports.fileFinishedImporting = fun
 __d(function (g, r, i, a, module, exports) {
     var key = Symbol("semanticColor");
     exports.SemanticColor = {};
+    // 本物と同じく、プリセットの色の名前は生の色の表から直接読まれる
+    exports.RawColor = { BG_GRADIENT_AURORA_1: "#062053", BG_GRADIENT_AURORA_2: "#191a60", BG_GRADIENT_AURORA_3: "#13929a", BG_GRADIENT_AURORA_4: "#218573", BG_GRADIENT_AURORA_5: "#1b2e66", BRAND_500: "#5865f2" };
     exports.tokenFor = function (name) { var t = {}; t[key] = name; return t; };
     exports.default = { internal: { resolveSemanticColor: function () { return "#111111"; } } };
     r(10).fileFinishedImporting("../discord_common/js/packages/tokens/native.tsx");
@@ -140,6 +142,12 @@ test("オンにすると Aurora を書き換えて、Discord に切り替えを�
     assert.equal(utils.getGradientHexColors()[0], "#ffb15a");
     assert.equal(utils.getGradientAngle(), 45);
     assert.equal(utils.colorToHex("x"), "#123456", "色の変換そのものは変えない");
+
+    // 生の色の表の Aurora の色も Nexcord の色になる（色の数より多い名前は最後の色）
+    assert.equal(tokens.RawColor.BG_GRADIENT_AURORA_1, "#ffb15a");
+    assert.equal(tokens.RawColor.BG_GRADIENT_AURORA_3, "#8a4dff");
+    assert.equal(tokens.RawColor.BG_GRADIENT_AURORA_5, "#8a4dff");
+    assert.equal(tokens.RawColor.BRAND_500, "#6f86ff");
 
     const resolve = (name: string, context: unknown) => tokens.default.internal.resolveSemanticColor("darker", tokens.tokenFor(name), context);
     assert.equal(resolve("BG_GRADIENT_AURORA_2", {}), "#ff5e8a");

@@ -11,13 +11,13 @@
 // Discord が見つからない・形が違うときは何もせず、診断に様子を残す。
 
 import { after, before } from "../api/patcher";
-import { getSettings } from "../api/settings";
+import { getSettings, onSettingsChange } from "../api/settings";
 import { describeDeep, describeExports, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { isProxyLike, onModuleInitialized } from "../metro";
 import { tracked } from "../metro/hook";
 import { isHexColor, makePalette, type Palette, PRESETS, type PresetName, TOKEN_MAP } from "./colors";
-import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext } from "./gradient";
+import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
 
 /** グラデーション中は、背景の色を置き換えない（Discord が背景を透かしてグラデーションを見せるため） */
 const BACKGROUND_KEYS = new Set<keyof Palette>(["bg0", "bg1", "bg2", "bg3", "bg4", "float", "input", "hover"]);
@@ -171,9 +171,17 @@ function findResolverHolder(exports: any): [Record<string, any>, string] | undef
     return undefined;
 }
 
+/** 見つけた生の色の表（あとで設定が変わったときにも使う） */
+const rawMaps: Record<string, any>[] = [];
+/** 起動したときに読んだテーマ（診断用） */
+let bootPreset = "";
+
 /** ブランドの生の色（RawColor の BRAND_*）もアクセント色にそろえる */
 function patchRawColors(map: Record<string, any>) {
-    if (!palette) return;
+    if (!palette) {
+        themeState.rawColors = "テーマが Discord の色のままなので触らない";
+        return;
+    }
     let changed = 0;
     for (const name of Object.keys(map)) {
         if (!/^BRAND_\d+$/.test(name) || typeof map[name] !== "string") continue;
@@ -206,6 +214,14 @@ function recordModule(path: string, exports: unknown) {
 /** テーマを組み込む。Discord の JS より先（Metro の横取りの直後）に呼ぶ */
 export function installTheme() {
     palette = currentPalette();
+    bootPreset = themeSettings().preset;
+    // 設定が変わったら色の組を作り直す（起動し直さなくても、これから決まる色には効く）
+    onSettingsChange(() => {
+        const next = currentPalette();
+        const wasNull = !palette;
+        palette = next;
+        if (next && (wasNull || themeState.rawColors.startsWith("テーマが"))) for (const map of rawMaps) patchRawColors(map);
+    });
     try {
         installGradient();
     } catch (err) {
@@ -224,10 +240,15 @@ export function installTheme() {
             themeState.names = `${tokenNames.size} 個`;
         }
         if (!rawDone) {
-            const raw = isObject(exports.RawColor) ? exports.RawColor : isObject(exports.unsafe_rawColors) ? exports.unsafe_rawColors : undefined;
-            if (raw && !isProxyLike(raw)) {
+            const maps = [exports.RawColor, exports.unsafe_rawColors, exports.default?.unsafe_rawColors]
+                .filter((m, i, all) => isObject(m) && !isProxyLike(m) && all.indexOf(m) === i) as Record<string, any>[];
+            if (maps.length) {
                 rawDone = true;
-                patchRawColors(raw);
+                for (const map of maps) {
+                    rawMaps.push(map);
+                    patchRawColors(map);
+                    patchGradientRawColors(map);
+                }
             }
         }
         if (!resolverDone) {
@@ -259,7 +280,7 @@ export function installTheme() {
 /** 診断用の行 */
 export function themeReport() {
     const lines = [
-        `テーマ: ${themeSettings().preset} / 色の名前 ${themeState.names} / 変換 ${themeState.resolver} / 呼ばれた ${themeState.calls} 回、置き換え ${themeState.replaced} 回 / 生の色 ${themeState.rawColors}`
+        `テーマ: ${themeSettings().preset}（起動したとき ${bootPreset || "未読み込み"}） / 色の名前 ${themeState.names} / 変換 ${themeState.resolver} / 呼ばれた ${themeState.calls} 回、置き換え ${themeState.replaced} 回 / 生の色 ${themeState.rawColors}`
     ];
     lines.push(gradientReport());
     if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
