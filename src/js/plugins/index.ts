@@ -7,6 +7,8 @@
 import type { PluginDef } from "../api/plugins";
 import ClearURLs from "./clearURLs";
 import MireiAI from "./mireiAI";
+import NexcordNotifyRules from "./nexcordNotifyRules";
+import NoNitroUpsell from "./noNitroUpsell";
 import NexcordShield from "./nexcordShield";
 import Signature from "./signature";
 import SilentTyping from "./silentTyping";
@@ -19,7 +21,9 @@ import WriteUpperCase from "./writeUpperCase";
 export const plugins: PluginDef[] = [
     NexcordShield,
     MireiAI,
+    NexcordNotifyRules,
     ClearURLs,
+    NoNitroUpsell,
     Signature,
     SilentTyping,
     TalkInReverse,

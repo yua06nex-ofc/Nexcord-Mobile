@@ -68,8 +68,9 @@ test("overlay: registerComponent に渡したルートを Nexcord の画面ご�
     assert.equal((Wrapped as any).displayName, "Nexcord(DiscordRoot)");
     const tree = Wrapped({ rootTag: 1 });
     assert.equal(tree.type, Symbol.for("react.fragment"));
-    assert.equal(tree.children[0].type, DiscordRoot);
-    assert.deepEqual(tree.children[0].props, { rootTag: 1 });
+    // 1 つめはテーマの背景の画像（Discord の画面の後ろ）、2 つめが Discord、その後に Nexcord の画面
+    assert.equal(tree.children[1].type, DiscordRoot);
+    assert.deepEqual(tree.children[1].props, { rootTag: 1 });
     assert.match(overlayState().wrapped, /Discord/);
 
     // 画面がまだ描かれていない（マウントされていない）ときは開けない

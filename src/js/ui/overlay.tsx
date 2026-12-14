@@ -12,6 +12,8 @@ import { log } from "../logger";
 import { nameOf } from "../metro";
 import { Fragment, getReact, getReactNative, h } from "./react";
 import { SettingsPanel } from "./SettingsPanel";
+import { ThemeBackground } from "./ThemeBackground";
+import { ToastHost } from "./toast";
 
 let open = false;
 /** プラグインが Discord の画面の上に重ねる部品（Mirei AI のチャット欄のボタンなど） */
@@ -96,6 +98,7 @@ function NexcordOverlay() {
     const Boundary = getBoundary();
     return h(Fragment, null,
         ...[...layers].map(([name, Layer]) => h(Boundary, { key: name }, h(Layer, null))),
+        h(Boundary, { key: "toast" }, h(ToastHost, null)),
         <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeSettings}>
             {open ? <SettingsPanel onClose={closeSettings} /> : null}
         </Modal>
@@ -113,7 +116,9 @@ export function wrapRoot(appKey: string, Root: unknown) {
         log("warn", `${appKey} を包めませんでした`, err);
         return Root;
     }
+    // テーマの背景の画像は Discord の画面の後ろ（先に描く）、Nexcord の画面は前に置く
     const Wrapped = (props: Record<string, unknown>) => h(Fragment, null,
+        h(getBoundary(), null, h(ThemeBackground, null)),
         h(Root, props),
         h(getBoundary(), null, <NexcordOverlay />)
     );

@@ -13,6 +13,7 @@
 
 import { after, before, instead } from "../api/patcher";
 import { getSettings, updateSettings } from "../api/settings";
+import { imageActive } from "./extras";
 import { describeDeep, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { byProps, isProxyLike, waitFor, waitForFilePath } from "../metro";
@@ -153,7 +154,10 @@ export function rewritePreset(preset: Preset, colors: string[], angle: number) {
 /** グラデーションを組み込む。テーマ（installTheme）と一緒に、起動の早いうちに呼ぶ */
 export function installGradient() {
     const settings = { ...GRADIENT_DEFAULTS, ...pickGradient(getSettings().theme) };
-    if (!settings.gradient) {
+    // 背景の画像を使うときは、Discord のグラデーションを借りない（画像の上にかぶさるため）
+    const theme = getSettings().theme as Record<string, unknown> | undefined;
+    const withImage = isObject(theme) && imageActive({ preset: String(theme.preset ?? "nexcord"), images: Array.isArray(theme.images) ? theme.images as string[] : [], activeImage: String(theme.activeImage ?? "") });
+    if (!settings.gradient || withImage) {
         // 前に Nexcord がグラデーションを入れていたら、Discord の既定に戻す
         if (getSettings().gradientApplied) resetWhenReady();
         return;

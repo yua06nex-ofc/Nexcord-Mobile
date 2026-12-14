@@ -15,6 +15,7 @@ import { messageEventsState } from "./api/messageEvents";
 import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
+import { notifyState } from "./plugins/nexcordNotifyRules";
 
 function chatInputReport() {
     const { wrapped, mounted } = chatInputState;
@@ -69,6 +70,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("送信前の処理", messageEventsState.status);
     add("動いているプラグイン", plugins.filter(p => isRunning(p.name)).map(p => p.name).join(", ") || "なし");
     if (isRunning("MireiAI")) add("Mirei のボタン", chatInputReport());
+    if (isRunning("NexcordNotifyRules")) add("通知ルール", `${notifyState.status}（知らせた数 ${notifyState.shown}）`);
 
     const reg = getRegistry();
     if (reg) {

@@ -21,7 +21,7 @@ export const SHELVES: readonly Shelf[] = [
 
 /** iOS 版ではプラグインではなく、Nexcord に組み込んである機能 */
 export const BUILT_IN: Record<string, string> = {
-    NexcordTheme: "Nexcord の設定の「テーマ」に組み込んであります"
+    NexcordTheme: "色・グラデーション・背景の画像・フォント。押すとテーマの設定を開きます"
 };
 
 export type ShelfItem =

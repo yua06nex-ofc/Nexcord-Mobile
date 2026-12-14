@@ -17,12 +17,14 @@ import { log } from "../logger";
 import { isProxyLike, onModuleInitialized } from "../metro";
 import { tracked } from "../metro/hook";
 import { blend, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, TOKEN_MAP } from "./colors";
+import { EXTRA_DEFAULTS, type ExtraSettings, imageActive, pickExtras, translucent } from "./extras";
+import { installFont, installRotation, themeRuntimeState } from "./runtime";
 import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
 
 /** グラデーション中は、背景の色を置き換えない（Discord が背景を透かしてグラデーションを見せるため） */
 const BACKGROUND_KEYS = new Set<keyof Palette>(["bg0", "bg1", "bg2", "bg3", "bg4", "float", "input", "hover"]);
 
-export interface ThemeSettings extends GradientSettings {
+export interface ThemeSettings extends GradientSettings, ExtraSettings {
     /** プリセット名、custom（自分で選んだ色）、discord（Discord の色のまま） */
     preset: PresetName | "custom" | "discord";
     customBase: string;
@@ -31,6 +33,7 @@ export interface ThemeSettings extends GradientSettings {
 
 export const THEME_DEFAULTS: ThemeSettings = {
     ...GRADIENT_DEFAULTS,
+    ...EXTRA_DEFAULTS,
     preset: "nexcord",
     customBase: "#0f1530",
     customAccent: "#6f86ff"
@@ -61,11 +64,19 @@ export const themeState = {
 
 export function themeSettings(): ThemeSettings {
     const saved = getSettings().theme;
-    return { ...THEME_DEFAULTS, ...(isObject(saved) ? saved : {}) } as ThemeSettings;
+    if (!isObject(saved)) return { ...THEME_DEFAULTS };
+    return { ...THEME_DEFAULTS, ...saved, ...pickExtras(saved) } as ThemeSettings;
 }
 
-/** いまの設定のパレット。Discord の色のままにするときは null */
+/** いまの設定のパレット。Discord の色のままにするときは null。背景の画像を使うときは、背景の色を透かす */
 export function currentPalette(): Palette | null {
+    const solid = solidPalette();
+    const theme = themeSettings();
+    return solid && imageActive(theme) ? translucent(solid, theme.panelOpacity) : solid;
+}
+
+/** 透かさないパレット（Nexcord の設定画面の色に使う） */
+export function solidPalette(): Palette | null {
     const { preset, customBase, customAccent } = themeSettings();
     if (preset === "discord") return null;
     if (preset === "custom") {
@@ -187,7 +198,7 @@ function byLook(name: string | undefined, result: unknown): string | undefined {
 
 /** Nexcord の設定画面の色（テーマに合わせる。Discord の色のままなら Nexcord の紺） */
 export function panelColors() {
-    const p = currentPalette();
+    const p = solidPalette();
     if (!p) return { base: "#0f1530", card: "#18203f", border: "#26305a", accent: "#6f86ff", text: "#f2f3f5", muted: "#a3abc8", danger: "#f0475a" };
     return { base: p.bg1, card: p.bg3, border: blend(p.bg4, "#ffffff", 0.06), accent: p.accent, text: "#f2f3f5", muted: blend("#f2f3f5", p.bg2, 0.38), danger: "#f0475a" };
 }
@@ -265,6 +276,12 @@ export function installTheme() {
     } catch (err) {
         log("error", "グラデーションを組み込めませんでした", err);
     }
+    try {
+        installFont();
+        installRotation();
+    } catch (err) {
+        log("error", "フォントか背景の画像を組み込めませんでした", err);
+    }
     let namesDone = false;
     let resolverDone = false;
     let rawDone = false;
@@ -321,6 +338,8 @@ export function themeReport() {
         `テーマ: ${themeSettings().preset}（起動したとき ${bootPreset || "未読み込み"}） / 色の名前 ${themeState.names} / 変換 ${themeState.resolver} / 呼ばれた ${themeState.calls} 回、置き換え ${themeState.replaced} 回 / 生の色 ${themeState.rawColors}`
     ];
     lines.push(gradientReport());
+    const t = themeSettings();
+    lines.push(`  背景の画像: ${imageActive(t) ? `使っている（${t.images.length} 枚、暗さ ${t.dim}%、ぼかし ${t.blur}px、パネル ${t.panelOpacity}%）` : t.images.length ? `${t.images.length} 枚あるが使っていない` : "なし"} / 切り替え ${themeRuntimeState.rotation} / フォント ${themeRuntimeState.font}`);
     if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
     lines.push(`  見た目で変えた色: 青紫→アクセント ${themeState.brandTinted} 回、灰色→色付け ${themeState.neutralTinted} 回`);
     if (themeState.brandNames.size) lines.push(`    青紫だった名前: ${[...themeState.brandNames].join(",")}`);

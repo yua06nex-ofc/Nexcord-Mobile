@@ -13,6 +13,7 @@ import { getNativeModule } from "../native/modules";
 import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, PRESETS, type PresetName } from "../theme/colors";
 import { THEME_DEFAULTS, themeSettings, type ThemeSettings } from "../theme";
 import { getReact, getReactNative, h } from "./react";
+import { ThemeExtras } from "./ThemeExtras";
 
 interface Colors { base: string; card: string; border: string; accent: string; text: string; muted: string; }
 
@@ -172,6 +173,14 @@ export function ThemeSection(props: { c: Colors; Section: (p: { title: string; c
 
     return (
         <View>
+            {changed ? (
+                <Pressable onPress={() => { if (!reloadDiscord()) props.onNotice("再読み込みできませんでした。tweak が古い（0.0.14 より前）ためです。iPhone を振って復旧メニューの「再起動」を押してください。"); }}>
+                    <View style={{ backgroundColor: c.accent, borderRadius: 12, paddingVertical: 12, alignItems: "center", marginBottom: 16 }}>
+                        <Text style={{ color: "#ffffff", fontSize: 16, fontWeight: "700" }}>Discord を再読み込みして反映</Text>
+                    </View>
+                </Pressable>
+            ) : null}
+
             {h(Section, { title: "テーマ" },
                 ...names.map(name => h(Choice, {
                     key: name, c,
@@ -194,13 +203,8 @@ export function ThemeSection(props: { c: Colors; Section: (p: { title: string; c
 
             <GradientSection c={c} Section={Section} theme={theme} pick={pick} />
 
-            {changed ? (
-                <Pressable onPress={() => { if (!reloadDiscord()) props.onNotice("再読み込みできませんでした。tweak が古い（0.0.14 より前）ためです。iPhone を振って復旧メニューの「再起動」を押してください。"); }}>
-                    <View style={{ backgroundColor: c.accent, borderRadius: 12, paddingVertical: 12, alignItems: "center", marginTop: -8, marginBottom: 20 }}>
-                        <Text style={{ color: "#ffffff", fontSize: 16, fontWeight: "700" }}>Discord を再読み込みして反映</Text>
-                    </View>
-                </Pressable>
-            ) : null}
+            <ThemeExtras c={c} Section={Section} pick={pick} onNotice={props.onNotice} />
+
         </View>
     );
 }

@@ -16,7 +16,9 @@ import { getReact, getReactNative, h } from "./react";
 import { reloadDiscord, ThemeSection } from "./ThemeSection";
 import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
-import { panelColors } from "../theme";
+import { panelColors, themeSettings } from "../theme";
+import { PRESETS, type PresetName } from "../theme/colors";
+import { imageActive } from "../theme/extras";
 import { COLORS } from "./panelColors";
 import { buildShelves } from "./storeShelves";
 
@@ -155,8 +157,17 @@ function LogView() {
 }
 
 const STORE_PAGE = "__store";
+const THEME_PAGE = "__theme";
 
 /** Nexcord ストア（Windows 版のストアのタブと同じ棚の並び） */
+/** 一覧に出す、いまのテーマのあらまし */
+function themeSummary() {
+    const t = themeSettings();
+    const name = t.preset === "custom" ? "自分で選んだ色" : t.preset === "discord" ? "Discord の色のまま" : PRESETS[t.preset as PresetName]?.label ?? t.preset;
+    const extra = [t.gradient ? "グラデーション" : "", imageActive(t) ? "背景の画像" : "", t.font ? "フォント" : ""].filter(Boolean).join("・");
+    return extra ? `${name}（${extra}）` : name;
+}
+
 function StorePage(props: { onBack: () => void; onOpen: (name: string) => void; }) {
     const React = getReact();
     const { View, Text, Pressable, TextInput } = getReactNative();
@@ -186,13 +197,14 @@ function StorePage(props: { onBack: () => void; onOpen: (name: string) => void; 
                 ...shelf.items.map((item, i) => {
                     const last = i === shelf.items.length - 1;
                     if (item.kind === "plugin") return h(PluginRow, { key: item.name, plugin: item.plugin, last, onOpen: () => props.onOpen(item.name) });
+                    if (item.kind === "builtIn") return h(Row, { key: item.name, label: item.name, detail: item.detail, onPress: () => props.onOpen(item.name === "NexcordTheme" ? THEME_PAGE : item.name), last });
                     return (
-                        <View key={item.name} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: COLORS.border, opacity: item.kind === "soon" ? 0.55 : 1 }}>
+                        <View key={item.name} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: COLORS.border, opacity: 0.55 }}>
                             <View style={{ flex: 1 }}>
                                 <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: "600" }}>{item.name}</Text>
-                                <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>{item.kind === "builtIn" ? item.detail : "iOS 版は準備中です"}</Text>
+                                <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>iOS 版は準備中です</Text>
                             </View>
-                            {item.kind === "builtIn" ? <Text style={{ color: COLORS.accent, fontSize: 13 }}>組み込み</Text> : <Text style={{ color: COLORS.muted, fontSize: 13 }}>準備中</Text>}
+                            <Text style={{ color: COLORS.muted, fontSize: 13 }}>準備中</Text>
                         </View>
                     );
                 })
@@ -216,6 +228,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
     const [page, setPage] = React.useState<string | null>(null);
     const openedPlugin = page ? plugins.find(p => p.name === page) : undefined;
     const storeOpen = page === STORE_PAGE;
+    const themeOpen = page === THEME_PAGE;
     // ストアから開いたプラグインのページは、戻るとストアに戻る
     const [fromStore, setFromStore] = React.useState(false);
 
@@ -253,7 +266,17 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
 
                 {openedPlugin ? <PluginPage plugin={openedPlugin} onBack={() => setPage(fromStore ? STORE_PAGE : null)} /> : null}
                 {storeOpen ? <StorePage onBack={() => { setFromStore(false); setPage(null); }} onOpen={name => { setFromStore(true); setPage(name); }} /> : null}
-                {openedPlugin || storeOpen ? null : <View>
+                {themeOpen ? (
+                    <View>
+                        <Pressable onPress={() => setPage(fromStore ? STORE_PAGE : null)} hitSlop={12}>
+                            <Text style={{ color: COLORS.accent, fontSize: 16, marginBottom: 12, marginLeft: 4 }}>‹ 戻る</Text>
+                        </Pressable>
+                        <Text style={{ color: COLORS.text, fontSize: 26, fontWeight: "800", marginLeft: 4 }}>Nexcord テーマ</Text>
+                        <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 6, marginBottom: 16, marginLeft: 4 }}>好きな色・グラデーション・背景の画像・フォントで、Discord を Nexcord らしくします。Windows 版の NexcordTheme と同じ設定です。</Text>
+                        <ThemeSection c={COLORS} Section={Section} onNotice={setNotice} />
+                    </View>
+                ) : null}
+                {openedPlugin || storeOpen || themeOpen ? null : <View>
 
                 {plugins.some(p => p.Page && isEnabled(p)) ? (
                     <Section title="すぐ使う">
@@ -262,10 +285,9 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                 ) : null}
 
                 <Section title="">
+                    <Row label="Nexcord テーマ" detail={themeSummary()} onPress={() => { setFromStore(false); setPage(THEME_PAGE); }} />
                     <Row label="Nexcord ストア" detail="ジャンル別に並んだプラグインを、スイッチひとつで追加できます。" onPress={() => { setFromStore(false); setPage(STORE_PAGE); }} last />
                 </Section>
-
-                <ThemeSection c={COLORS} Section={Section} onNotice={setNotice} />
 
                 <Section title={`プラグイン（${plugins.filter(isEnabled).length} / ${plugins.length} 個がオン）`}>
                     {plugins.length
