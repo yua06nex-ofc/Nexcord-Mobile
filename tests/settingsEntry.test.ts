@@ -123,16 +123,33 @@ test("Discord の設定に Nexcord の項目と見出しが足される", { skip
     const sections = screen.__node.useSections();
     screen.__node.useSections();
     assert.equal(sections[0].useTitle(), "Nexcord");
-    assert.deepEqual([...sections[0].settings], ["NEXCORD"]);
+    // 「Nexcord」の見出しには、Nexcord の設定画面の「よく使うもの」と同じ並びで入る
+    assert.deepEqual([...sections[0].settings], ["NEXCORD", "NEXCORD_THEME", "NEXCORD_STORE", "NEXCORD_MIREI"]);
     assert.equal(sections.filter((s: any) => s.settings.includes("NEXCORD")).length, 1);
     assert.equal(sections.length, 4);
+    for (const [key, title] of [["NEXCORD_THEME", "テーマ"], ["NEXCORD_STORE", "ストア"], ["NEXCORD_MIREI", "Mirei AI"]]) {
+        assert.equal(config[key].type, "route");
+        assert.equal(config[key].useTitle(), title);
+        assert.equal(config[key].screen.route, key);
+        assert.equal(typeof config[key].screen.getComponent(), "function");
+        assert.equal(typeof config[key].IconComponent, "function");
+    }
+    assert.notEqual(config.NEXCORD_THEME.screen.getComponent(), entry.screen.getComponent(), "ページごとに別の画面");
+    assert.equal(config.NEXCORD_THEME.screen.getComponent(), config.NEXCORD_THEME.screen.getComponent(), "同じページには同じ画面");
 
-    // 「開発者設定」の見出しは Nexcord の項目に置き換わる
-    const dev = sections.find((s: any) => s.label === "開発者設定");
-    assert.deepEqual([...dev.settings], ["NEXCORD_VERSION", "NEXCORD_TWEAK_VERSION", "NEXCORD_DIAGNOSTICS", "NEXCORD_RESTART"]);
+    // 「開発者設定」の見出しは、Nexcord の「困ったとき」の項目に置き換わる（名前も変わる）
+    assert.equal(sections.filter((s: any) => s.label === "開発者設定").length, 0);
+    const dev = sections.find((s: any) => s.label === "困ったとき（Nexcord）");
+    assert.deepEqual([...dev.settings], ["NEXCORD_RESTART", "NEXCORD_DIAGNOSTICS", "NEXCORD_VERSION", "NEXCORD_TWEAK_VERSION"]);
+    assert.equal(config.NEXCORD_RESTART.useTitle(), "Discord を再読み込み");
+    assert.equal(config.NEXCORD_DIAGNOSTICS.useTitle(), "診断を表示");
     assert.equal(config.NEXCORD_VERSION.type, "static");
+    assert.equal(config.NEXCORD_VERSION.useTitle(), "Nexcord");
     assert.match(config.NEXCORD_VERSION.useTrailing(), /^\d+\.\d+\.\d+$/);
     assert.equal(config.NEXCORD_RESTART.type, "pressable");
+    // 何度描いても、置き換えた見出しはそのまま
+    screen.default();
+    assert.deepEqual([...screen.__node.useSections().find((s: any) => s.label === "困ったとき（Nexcord）").settings], [...dev.settings]);
 });
 
 test("設定でオフにすると、Discord の設定には何も足さない", { skip }, () => {

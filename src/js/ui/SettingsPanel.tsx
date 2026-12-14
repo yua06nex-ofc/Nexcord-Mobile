@@ -4,23 +4,34 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// Nexcord の設定画面。Windows 版の Nexcord テーマ（base #0f1530 / accent #6f86ff）に色をそろえる。
+// Nexcord の設定画面。Windows 版の Nexcord の設定（上に入口・ストアの棚・下に困ったときの道具）を、
+// iOS の設定アプリのような落ち着いた並びにしたもの。色は選んだテーマ（panelColors）に合わせる。
+//
+// ページの並び：
+//   ホーム   … 検索 / よく使うもの（テーマ・ストア・Mirei AI）/ オンのプラグイン / オフのプラグイン /
+//              全般 / 困ったとき / 情報
+//   テーマ   … かんたん（色の組み合わせ・背景の写真）/ くわしい設定（たたんである）
+//   ストア   … 検索 / Windows 版と同じ棚
+//   プラグイン … オンオフ / 使う / 設定 / iOS 版での違い
+// Discord の設定の一覧に出す Nexcord の項目（settingsEntry.tsx）も、この分け方と名前にそろえてある。
 
 import { isRunning, startPlugin, stopPlugin, type PluginDef } from "../api/plugins";
+import type { OptionDef } from "../api/options";
 import { getSettings, onSettingsChange, settingsStorage, updateSettings } from "../api/settings";
 import { recentLogs } from "../logger";
 import { countInitialized, getRegistry } from "../metro";
 import { copyToClipboard } from "../native/modules";
 import { plugins } from "../plugins";
 import { getReact, getReactNative, h } from "./react";
-import { reloadDiscord, ThemeSection } from "./ThemeSection";
+import { reloadDiscord, RELOAD_FAILED, ThemeSection } from "./ThemeSection";
 import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
 import { panelColors, themeSettings } from "../theme";
 import { PRESETS, type PresetName } from "../theme/colors";
 import { imageActive } from "../theme/extras";
-import { COLORS } from "./panelColors";
+import { COLORS, tones } from "./panelColors";
 import { buildShelves } from "./storeShelves";
+import { Cell, DisclosureCell, FadeIn, Glyph, type GlyphName, GlyphTile, Group, NexSwitch, PageHeader, SearchField, Separated, SwitchCell } from "./controls";
 
 declare const NEXCORD_VERSION: string;
 
@@ -31,47 +42,16 @@ export { COLORS };
 /** 画面のほかの場所（診断など）から呼べる操作。index.ts が入れる */
 export const panelActions: { showDiagnostics?: () => void; collectReport?: () => string; } = {};
 
+/** ページの名前。プラグインのページはプラグインの名前 */
+export const HOME_PAGE = "";
+export const STORE_PAGE = "__store";
+export const THEME_PAGE = "__theme";
+export const MIREI_PLUGIN = "MireiAI";
+
 function useSettingsVersion() {
     const React = getReact();
     const [, rerender] = React.useReducer((n: number) => n + 1, 0);
     React.useEffect(() => onSettingsChange(() => rerender()), []);
-}
-
-function Section(props: { title: string; children?: unknown; }) {
-    const { View, Text } = getReactNative();
-    return (
-        <View style={{ marginBottom: 20 }}>
-            <Text style={{ color: COLORS.muted, fontSize: 12, fontWeight: "700", letterSpacing: 0.5, marginBottom: 8, marginLeft: 4 }}>
-                {props.title}
-            </Text>
-            <View style={{ backgroundColor: COLORS.card, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, overflow: "hidden" }}>
-                {props.children}
-            </View>
-        </View>
-    );
-}
-
-function Row(props: { label: string; detail?: string; value?: string; right?: unknown; onPress?: () => void; last?: boolean; danger?: boolean; }) {
-    const { View, Text, Pressable } = getReactNative();
-    const content = (
-        <View style={{
-            flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, minHeight: 48,
-            borderBottomWidth: props.last ? 0 : 1, borderBottomColor: COLORS.border
-        }}>
-            <View style={{ flex: 1, paddingRight: 12 }}>
-                <Text style={{ color: props.danger ? COLORS.danger : props.onPress ? COLORS.accent : COLORS.text, fontSize: 16 }}>{props.label}</Text>
-                {props.detail ? <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>{props.detail}</Text> : null}
-            </View>
-            {props.value != null ? <Text style={{ color: COLORS.muted, fontSize: 15, maxWidth: "55%", textAlign: "right" }}>{props.value}</Text> : null}
-            {props.right ?? null}
-        </View>
-    );
-    if (!props.onPress) return content;
-    return (
-        <Pressable onPress={props.onPress} style={({ pressed }: { pressed: boolean; }) => ({ opacity: pressed ? 0.6 : 1 })}>
-            {content}
-        </Pressable>
-    );
 }
 
 function isEnabled(plugin: PluginDef) {
@@ -84,63 +64,66 @@ function setEnabled(plugin: PluginDef, value: boolean) {
     else stopPlugin(plugin);
 }
 
-/** プラグインの一覧の 1 行。押すとそのプラグインのページを開く */
-function PluginRow(props: { plugin: PluginDef; last: boolean; onOpen: () => void; }) {
-    const { Switch, View, Text, Pressable } = getReactNative();
-    const { plugin } = props;
-    const enabled = isEnabled(plugin);
+function byName(a: PluginDef, b: PluginDef) {
+    return a.name.localeCompare(b.name);
+}
+
+/** 一覧に出す、いまのテーマのあらまし */
+function themeSummary() {
+    const t = themeSettings();
+    const name = t.preset === "custom" ? "自分で選んだ色" : t.preset === "discord" ? "Discord の色のまま" : PRESETS[t.preset as PresetName]?.label ?? t.preset;
+    const extra = [t.gradient ? "グラデーション" : "", imageActive(t) ? "背景の写真" : "", t.font ? "フォント" : ""].filter(Boolean).join("・");
+    return extra ? `${name}（${extra}）` : name;
+}
+
+/** いまのテーマの地の色とアクセントの色 */
+function themeDotColors(): [string, string] {
+    const t = themeSettings();
+    if (t.preset === "custom") return [t.customBase, t.customAccent];
+    if (t.preset === "discord") return ["#313338", "#5865f2"];
+    const preset = PRESETS[t.preset as PresetName];
+    return preset ? [preset.base, preset.accent] : [COLORS.base, COLORS.accent];
+}
+
+/** 入口の「テーマ」の頭：いまのテーマの色をそのまま見せる */
+function ThemeTile() {
+    const { View } = getReactNative();
+    const [base, accent] = themeDotColors();
     return (
-        <Pressable onPress={props.onOpen} style={({ pressed }: { pressed: boolean; }) => ({ opacity: pressed ? 0.6 : 1 })}>
-            <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 16, paddingRight: 12, paddingVertical: 12, minHeight: 60, borderBottomWidth: props.last ? 0 : 1, borderBottomColor: COLORS.border }}>
-                <View style={{ flex: 1, paddingRight: 10 }}>
-                    <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: "600" }}>{plugin.name}{plugin.highRisk ? "（注意）" : ""}</Text>
-                    <Text numberOfLines={2} style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>{plugin.description}</Text>
-                    {enabled && !isRunning(plugin.name) ? <Text style={{ color: COLORS.danger, fontSize: 12, marginTop: 2 }}>動いていません（ログを確認してください）</Text> : null}
-                </View>
-                <Switch value={enabled} onValueChange={(v: boolean) => setEnabled(plugin, v)} trackColor={{ true: COLORS.accent }} />
-                <Text style={{ color: COLORS.muted, fontSize: 22, marginLeft: 10 }}>›</Text>
-            </View>
-        </Pressable>
+        <View style={{ width: 34, height: 34, borderRadius: 9, backgroundColor: base, alignItems: "center", justifyContent: "center", borderWidth: 0.5, borderColor: tones().separator }}>
+            <View style={{ width: 13, height: 13, borderRadius: 7, backgroundColor: accent }} />
+        </View>
     );
 }
 
-/** プラグインごとのページ：説明・オンオフ・iOS 版での違い・設定項目 */
-function PluginPage(props: { plugin: PluginDef; onBack: () => void; }) {
-    const { View, Text, Pressable, Switch } = getReactNative();
+function pageTitle(page: string) {
+    if (page === HOME_PAGE) return "Nexcord";
+    if (page === STORE_PAGE) return "ストア";
+    if (page === THEME_PAGE) return "テーマ";
+    return page === MIREI_PLUGIN ? "Mirei AI" : page;
+}
+
+function hasVisibleOptions(plugin: PluginDef) {
+    const defs = plugin.settings?.defs as Record<string, OptionDef> | undefined;
+    return !!defs && Object.values(defs).some(def => !def.hidden);
+}
+
+// ---- 行 ----
+
+/** プラグインの 1 行。スイッチは右、行を押すとそのプラグインのページへ */
+function PluginRow(props: { plugin: PluginDef; onOpen: () => void; }) {
     const { plugin } = props;
     const enabled = isEnabled(plugin);
+    const broken = enabled && !isRunning(plugin.name);
     return (
-        <View>
-            <Pressable onPress={props.onBack} hitSlop={12}>
-                <Text style={{ color: COLORS.accent, fontSize: 16, marginBottom: 12, marginLeft: 4 }}>‹ プラグインの一覧に戻る</Text>
-            </Pressable>
-            <Text style={{ color: COLORS.text, fontSize: 24, fontWeight: "800", marginLeft: 4 }}>{plugin.name}</Text>
-            <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 6, marginBottom: 16, marginLeft: 4 }}>{plugin.description}</Text>
-
-            <Section title="">
-                <Row label="このプラグインを使う" last right={<Switch value={enabled} onValueChange={(v: boolean) => setEnabled(plugin, v)} trackColor={{ true: COLORS.accent }} />} />
-            </Section>
-
-            {plugin.Page && enabled ? (
-                <Section title="使う">
-                    {h(plugin.Page, null)}
-                </Section>
-            ) : null}
-
-            {plugin.settings ? (
-                <Section title="設定">
-                    <PluginOptionList plugin={plugin} c={COLORS} />
-                    <View style={{ height: 6 }} />
-                </Section>
-            ) : null}
-
-            {plugin.note ? (
-                <Section title="iOS 版での違い">
-                    <Text style={{ color: COLORS.muted, fontSize: 14, padding: 16 }}>{plugin.note}</Text>
-                </Section>
-            ) : null}
-            {plugin.highRisk ? <Text style={{ color: COLORS.danger, fontSize: 13, marginLeft: 4 }}>Discord の規約上リスクの高い機能です。自分の責任で使ってください。</Text> : null}
-        </View>
+        <Cell
+            title={plugin.name}
+            badge={plugin.highRisk ? "注意" : undefined}
+            subtitle={broken ? "動いていません（ログを確認してください）" : plugin.description}
+            warn={broken}
+            onPress={props.onOpen}
+            right={<NexSwitch value={enabled} onChange={v => setEnabled(plugin, v)} />}
+        />
     );
 }
 
@@ -148,222 +131,339 @@ function LogView() {
     const { Text, View } = getReactNative();
     const lines = recentLogs().slice(-60);
     return (
-        <View style={{ padding: 12 }}>
-            <Text selectable style={{ color: COLORS.muted, fontSize: 11, fontFamily: "Menlo" }}>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+            <Text selectable style={{ color: COLORS.muted, fontSize: 11, lineHeight: 15, fontFamily: "Menlo" }}>
                 {lines.length ? lines.join("\n") : "ログはありません"}
             </Text>
         </View>
     );
 }
 
-const STORE_PAGE = "__store";
-const THEME_PAGE = "__theme";
+// ---- ページ ----
 
-/** Nexcord ストア（Windows 版のストアのタブと同じ棚の並び） */
-/** 一覧に出す、いまのテーマのあらまし */
-function themeSummary() {
-    const t = themeSettings();
-    const name = t.preset === "custom" ? "自分で選んだ色" : t.preset === "discord" ? "Discord の色のまま" : PRESETS[t.preset as PresetName]?.label ?? t.preset;
-    const extra = [t.gradient ? "グラデーション" : "", imageActive(t) ? "背景の画像" : "", t.font ? "フォント" : ""].filter(Boolean).join("・");
-    return extra ? `${name}（${extra}）` : name;
+/** ページの中身を縦に並べる入れ物 */
+function Stack(props: { children?: unknown; }) {
+    return h(getReactNative().View, null, props.children);
 }
 
-function StorePage(props: { onBack: () => void; onOpen: (name: string) => void; }) {
-    const React = getReact();
-    const { View, Text, Pressable, TextInput } = getReactNative();
-    const [query, setQuery] = React.useState("");
-    const shelves = buildShelves(plugins, query);
-    const ready = plugins.length;
-    const total = new Set([...shelves.flatMap(s => s.items.map(i => i.name))]).size;
+interface Nav {
+    open: (page: string) => void;
+    back: () => void;
+    backLabel: string;
+}
+
+/** プラグインごとのページ：オンオフ・使う画面・設定・iOS 版での違い */
+function PluginPage(props: { plugin: PluginDef; nav: Nav; }) {
+    const { Text } = getReactNative();
+    const { plugin } = props;
+    const enabled = isEnabled(plugin);
+    const broken = enabled && !isRunning(plugin.name);
     return (
-        <View>
-            <Pressable onPress={props.onBack} hitSlop={12}>
-                <Text style={{ color: COLORS.accent, fontSize: 16, marginBottom: 12, marginLeft: 4 }}>‹ 戻る</Text>
-            </Pressable>
-            <Text style={{ color: COLORS.text, fontSize: 26, fontWeight: "800", marginLeft: 4 }}>Nexcord ストア</Text>
-            <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 6, marginLeft: 4 }}>Nexcord チームがコードを確認したプラグインから、使いやすいものをジャンル別に集めました。スイッチひとつで追加できます。</Text>
-            <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 6, marginBottom: 12, marginLeft: 4 }}>iOS 版で使えるもの {ready} 個。「準備中」は Windows 版から順に移植しています。</Text>
-            {TextInput ? <TextInput
-                value={query}
-                onChangeText={setQuery}
-                placeholder="ストアを検索"
-                placeholderTextColor={COLORS.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={{ color: COLORS.text, fontSize: 15, marginBottom: 16, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card }}
-            /> : null}
-            {shelves.length ? shelves.map(shelf => h(Section, { key: shelf.id, title: shelf.title },
-                <Text style={{ color: COLORS.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 10 }}>{shelf.note}</Text>,
-                ...shelf.items.map((item, i) => {
-                    const last = i === shelf.items.length - 1;
-                    if (item.kind === "plugin") return h(PluginRow, { key: item.name, plugin: item.plugin, last, onOpen: () => props.onOpen(item.name) });
-                    if (item.kind === "builtIn") return h(Row, { key: item.name, label: item.name, detail: item.detail, onPress: () => props.onOpen(item.name === "NexcordTheme" ? THEME_PAGE : item.name), last });
-                    return (
-                        <View key={item.name} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: COLORS.border, opacity: 0.55 }}>
-                            <View style={{ flex: 1 }}>
-                                <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: "600" }}>{item.name}</Text>
-                                <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>iOS 版は準備中です</Text>
-                            </View>
-                            <Text style={{ color: COLORS.muted, fontSize: 13 }}>準備中</Text>
-                        </View>
-                    );
-                })
-            )) : <Text style={{ color: COLORS.muted, marginLeft: 4 }}>「{query}」に合うものはありません（全部で {total} 個）</Text>}
-            <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 4, marginLeft: 4 }}>ストアに並ぶのは Nexcord に同梱され、コードが確認されたプラグインだけです。外部から読み込んだコードを実行することはありません。</Text>
-        </View>
+        <Stack>
+            <PageHeader back={{ label: props.nav.backLabel, onPress: props.nav.back }} title={pageTitle(plugin.name)} subtitle={plugin.description} />
+            <Group footer={plugin.highRisk ? "Discord の規約上リスクの高い機能です。自分の責任で使ってください。" : undefined}>
+                <SwitchCell title="このプラグインを使う" subtitle={broken ? "動いていません（ログを確認してください）" : undefined} warn checked={enabled} onChange={v => setEnabled(plugin, v)} />
+            </Group>
+            {plugin.Page && enabled ? <Group title="使う">{h(plugin.Page, null)}</Group> : null}
+            {hasVisibleOptions(plugin) ? <Group title="設定"><PluginOptionList plugin={plugin} c={COLORS} /></Group> : null}
+            {plugin.note ? (
+                <Group title="iOS 版での違い">
+                    <Text style={{ color: COLORS.muted, fontSize: 14, lineHeight: 20, paddingHorizontal: 16, paddingVertical: 12 }}>{plugin.note}</Text>
+                </Group>
+            ) : null}
+        </Stack>
+    );
+}
+
+/** Nexcord ストア（Windows 版のストアのタブと同じ棚の並び） */
+function StorePage(props: { nav: Nav; query: string; setQuery: (q: string) => void; }) {
+    const { Text } = getReactNative();
+    const shelves = buildShelves(plugins, props.query);
+    const total = new Set(buildShelves(plugins).flatMap(s => s.items.map(i => i.name))).size;
+    return (
+        <Stack>
+            <PageHeader
+                back={{ label: props.nav.backLabel, onPress: props.nav.back }}
+                title="ストア"
+                subtitle={`Nexcord チームがコードを確認したプラグインを、ジャンル別に並べています。iOS 版で使えるもの ${plugins.length} 個。`}
+            />
+            <SearchField value={props.query} onChange={props.setQuery} placeholder="ストアを検索" />
+            {shelves.map(shelf => h(Group, { key: shelf.id, title: shelf.title, footer: shelf.note },
+                ...shelf.items.map(item => {
+                    if (item.kind === "plugin") return h(PluginRow, { key: item.name, plugin: item.plugin, onOpen: () => props.nav.open(item.name) });
+                    if (item.kind === "builtIn") return h(Cell, { key: item.name, title: item.name, subtitle: item.detail, chevron: true, onPress: () => props.nav.open(item.name === "NexcordTheme" ? THEME_PAGE : item.name) });
+                    return h(Cell, { key: item.name, title: item.name, value: "準備中", dim: true });
+                })))}
+            {shelves.length ? null : <Text style={{ color: COLORS.muted, fontSize: 14, marginHorizontal: 16, marginBottom: 24 }}>「{props.query}」に合うものはありません（全部で {total} 個）</Text>}
+            <Text style={{ color: tones().faint, fontSize: 12, lineHeight: 17, marginHorizontal: 16 }}>
+                「準備中」は Windows 版から順に移植しています。ストアに並ぶのは Nexcord に同梱され、コードが確認されたプラグインだけです。外部から読み込んだコードを実行することはありません。
+            </Text>
+        </Stack>
+    );
+}
+
+function ThemePage(props: { nav: Nav; advancedOpen: boolean; onNotice: (text: string) => void; }) {
+    return (
+        <Stack>
+            <PageHeader back={{ label: props.nav.backLabel, onPress: props.nav.back }} title="テーマ" subtitle="色・背景の写真・フォントで、Discord を好みの見た目にします。Windows 版の NexcordTheme と同じ設定です。" />
+            <ThemeSection onNotice={props.onNotice} advancedOpen={props.advancedOpen} />
+        </Stack>
+    );
+}
+
+/** 検索とホームで同じ行を出すための、設定の項目の一覧 */
+interface SettingItem { id: string; words: string; row: () => unknown; /** 検索の結果に出すときだけ違う行にする */ searchRow?: () => unknown; }
+
+/** 平仮名を片仮名にそろえ、小文字にする（検索の比べ方） */
+export function normalizeQuery(text: string) {
+    return text.toLowerCase().replace(/[ぁ-ゖ]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60)).replace(/\s+/g, " ").trim();
+}
+
+export function matchesQuery(query: string, ...texts: (string | undefined)[]) {
+    const q = normalizeQuery(query);
+    if (!q) return true;
+    const hay = normalizeQuery(texts.filter(Boolean).join(" "));
+    return q.split(" ").every(part => hay.includes(part));
+}
+
+function HomePage(props: {
+    nav: Nav; embedded?: boolean; query: string; setQuery: (q: string) => void;
+    openTheme: (advanced: boolean) => void; openStore: (query: string) => void; onNotice: (text: string) => void; onClose?: () => void;
+}) {
+    const React = getReact();
+    const { Text, Linking, View } = getReactNative();
+    const { nav } = props;
+    const settings = getSettings();
+    const native = (globalThis as { __NEXCORD_NATIVE__?: Record<string, unknown>; }).__NEXCORD_NATIVE__;
+    const registry = getRegistry();
+    const [showLogs, setShowLogs] = React.useState(false);
+    const [showState, setShowState] = React.useState(false);
+    const [showOff, setShowOff] = React.useState(false);
+    // オンとオフの分け方は、ページを開いたときのまま（スイッチを押した行が目の前から消えないように）
+    const [onAtOpen] = React.useState(() => new Set(plugins.filter(isEnabled).map(p => p.name)));
+
+    const sorted = [...plugins].sort(byName);
+    const onList = sorted.filter(p => onAtOpen.has(p.name));
+    const offList = sorted.filter(p => !onAtOpen.has(p.name));
+    const mirei = plugins.find(p => p.name === MIREI_PLUGIN);
+    const pages = plugins.filter(p => p.Page && p !== mirei && isEnabled(p)).sort(byName);
+
+    const showDiagnostics = () => {
+        if (!props.onClose) return panelActions.showDiagnostics?.();
+        props.onClose();
+        // 画面が閉じきる前にアラートを出すと iOS が表示を断るので、少し待つ
+        const timer = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; }).setTimeout;
+        if (timer) timer(() => panelActions.showDiagnostics?.(), 700);
+        else panelActions.showDiagnostics?.();
+    };
+    const copyReport = () => {
+        const report = panelActions.collectReport?.() ?? "";
+        props.onNotice(copyToClipboard(report) ? `診断をコピーしました（${report.length} 文字）` : "コピーできませんでした");
+    };
+    const reload = () => { if (!reloadDiscord()) props.onNotice(RELOAD_FAILED); };
+    const icon = (name: GlyphName) => <Glyph name={name} size={21} color={COLORS.accent} />;
+
+    // ---- 設定の項目（ホームと検索で同じものを出す） ----
+    const general: SettingItem[] = [
+        {
+            id: "startup", words: "起動 アニメーション スプラッシュ",
+            row: () => <SwitchCell key="startup" title="起動アニメーションを表示" subtitle="次の起動から反映されます" checked={settings.startupAnimation} onChange={v => updateSettings(s => { s.startupAnimation = v; })} />
+        },
+        {
+            id: "entry", words: "Discord 設定 一覧 入口 表示",
+            row: () => <SwitchCell key="entry" title="Discord の設定に Nexcord を表示" subtitle="設定の画面がおかしいときはオフに" checked={settings.settingsEntry} onChange={v => updateSettings(s => { s.settingsEntry = v; })} />
+        },
+        {
+            id: "diagOnUpdate", words: "更新 診断 アップデート",
+            row: () => <SwitchCell key="diagOnUpdate" title="更新後に診断を表示" subtitle="新しい版で最初に起動したとき" checked={settings.showDiagnosticsOnUpdate} onChange={v => updateSettings(s => { s.showDiagnosticsOnUpdate = v; })} />
+        }
+    ];
+    const help: SettingItem[] = [
+        { id: "reload", words: "再読み込み 再起動 リロード 反映 reload", row: () => <Cell key="reload" title="Discord を再読み込み" subtitle="「次の起動から反映」の設定をすぐ反映します" icon={icon("reload")} onPress={reload} /> },
+        { id: "diag", words: "診断 状態 diagnostics", row: () => <Cell key="diag" title="診断を表示" icon={icon("pulse")} onPress={showDiagnostics} /> },
+        { id: "copy", words: "診断 コピー 報告 report", row: () => <Cell key="copy" title="診断の詳細をコピー" icon={icon("copy")} onPress={copyReport} /> },
+        ...tweakSupports("menu") ? [{ id: "menu", words: "復旧 メニュー recovery セーフ", row: () => <Cell key="menu" title="復旧メニューを開く" subtitle="振る・3 本指の長押しでも開けます" icon={icon("lifebuoy")} onPress={() => sendTweakCommand("menu")} /> }] : [],
+        {
+            id: "logs", words: "ログ log 記録",
+            row: () => <DisclosureCell key="logs" title="ログ" subtitle="最近の 60 行" icon={icon("doc")} open={showLogs} onToggle={() => setShowLogs(!showLogs)} />,
+            searchRow: () => <Cell key="logs" title="ログを見る" icon={icon("doc")} chevron onPress={() => { setShowLogs(true); props.setQuery(""); }} />
+        }
+    ];
+    const source = () => <Cell key="source" title="ソースコード" subtitle="GPL-3.0-or-later" value="GitHub" icon={icon("code")} onPress={() => Linking?.openURL?.(REPO_URL)} />;
+
+    const entrances = (
+        <Group inset={62}>
+            <Cell tall title="テーマ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme(false)} />
+            <Cell tall title="ストア" subtitle={`${plugins.length} 個のプラグインをジャンル別に`} icon={<GlyphTile name="store" />} chevron onPress={() => props.openStore("")} />
+            {mirei ? <Cell tall title="Mirei AI" subtitle={isEnabled(mirei) ? "開く" : "オフ（押すとオンにできます）"} icon={<GlyphTile name="sparkle" />} chevron onPress={() => nav.open(mirei.name)} /> : null}
+            {pages.map(p => <Cell key={p.name} tall title={p.name} subtitle="開く" icon={<GlyphTile name="open" />} chevron onPress={() => nav.open(p.name)} />)}
+        </Group>
+    );
+
+    const header = props.embedded ? null : <PageHeader title="Nexcord" />;
+    const search = <SearchField value={props.query} onChange={props.setQuery} placeholder="プラグインや設定を探す" />;
+
+    // ---- 検索の結果 ----
+    if (props.query.trim()) {
+        const q = props.query;
+        const pluginHits = sorted.filter(p => matchesQuery(q, p.name, p.description));
+        const optionHits = sorted.flatMap(p => {
+            if (pluginHits.includes(p)) return [];
+            const defs = (p.settings?.defs ?? {}) as Record<string, OptionDef & { label?: string; description?: string; }>;
+            return Object.entries(defs)
+                .filter(([key, def]) => !def.hidden && matchesQuery(q, def.label ?? key, def.description))
+                .map(([key, def]) => <Cell key={`${p.name}.${key}`} title={def.label ?? key} subtitle={p.name} chevron onPress={() => nav.open(p.name)} />);
+        });
+        const pageHits = [
+            matchesQuery(q, "テーマ 色 カラー グラデーション 背景 写真 画像 フォント 共有コード theme")
+                ? <Cell key="theme" title="テーマ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme(!matchesQuery(q, "テーマ 色 カラー 背景 写真 theme"))} /> : null,
+            matchesQuery(q, "ストア プラグイン 追加 store") ? <Cell key="store" title="ストア" icon={<GlyphTile name="store" />} chevron onPress={() => props.openStore("")} /> : null
+        ];
+        const settingHits = [...general, ...help].filter(item => matchesQuery(q, item.words)).map(item => (item.searchRow ?? item.row)());
+        if (matchesQuery(q, "ソースコード github ライセンス source")) settingHits.push(source());
+        const nothing = !pluginHits.length && !optionHits.length && !pageHits.some(Boolean) && !settingHits.length;
+        return (
+            <Stack>
+                {header}
+                {search}
+                {pluginHits.length ? <Group title="プラグイン">{pluginHits.map(p => h(PluginRow, { key: p.name, plugin: p, onOpen: () => nav.open(p.name) }))}</Group> : null}
+                <Group inset={62}>{pageHits}</Group>
+                {optionHits.length ? <Group title="プラグインの設定">{optionHits}</Group> : null}
+                {settingHits.length ? <Group title="Nexcord の設定">{settingHits}</Group> : null}
+                {nothing ? <Text style={{ color: COLORS.muted, fontSize: 14, marginHorizontal: 16, marginBottom: 16 }}>「{q}」に合うものは見つかりませんでした。</Text> : null}
+                <Group>
+                    <Cell title={`ストアで「${q.trim()}」を探す`} tone="accent" onPress={() => props.openStore(q.trim())} />
+                </Group>
+            </Stack>
+        );
+    }
+
+    // ---- ホーム ----
+    const offRows = offList.map(p => h(PluginRow, { key: p.name, plugin: p, onOpen: () => nav.open(p.name) }));
+    const foldOff = offList.length > 6;
+    return (
+        <Stack>
+            {header}
+            {search}
+            {entrances}
+
+            {plugins.length ? (
+                <Stack>
+                    <Group title="オンのプラグイン" aside={`${onList.length}`}>
+                        {onList.length
+                            ? onList.map(p => h(PluginRow, { key: p.name, plugin: p, onOpen: () => nav.open(p.name) }))
+                            : <Cell title="まだありません" subtitle="ストアや下の一覧から追加できます" dim />}
+                    </Group>
+                    {offList.length ? (
+                        foldOff ? (
+                            <Group title="オフのプラグイン" aside={`${offList.length}`}>
+                                <DisclosureCell title={showOff ? "たたむ" : "すべて表示"} subtitle={offList.slice(0, 3).map(p => p.name).join("・") + (offList.length > 3 ? " など" : "")} open={showOff} onToggle={() => setShowOff(!showOff)} />
+                                {showOff ? <FadeIn from="below" duration={180}><Separated>{offRows}</Separated></FadeIn> : null}
+                            </Group>
+                        ) : <Group title="オフのプラグイン" aside={`${offList.length}`}>{offRows}</Group>
+                    ) : null}
+                </Stack>
+            ) : (
+                <Group title="プラグイン">
+                    <Cell title="まだありません" subtitle="Windows 版のプラグインを順に移植しています。" dim />
+                </Group>
+            )}
+
+            <Group title="全般" footer="「視差効果を減らす」がオンのときは、起動アニメーションは出ません。">
+                {general.map(item => item.row())}
+            </Group>
+
+            <Group title="困ったとき" inset={52} footer="iPhone を振るか、3 本の指で画面を長押しすると、いつでも復旧メニューを開けます。">
+                {help.map(item => item.row())}
+                {showLogs ? <FadeIn from="below" duration={180}><LogView /></FadeIn> : null}
+            </Group>
+
+            <Group title="情報" inset={52} footer="この画面は、Discord の「設定」と復旧メニューのどちらからでも開けます。">
+                <Cell title="Nexcord" value={NEXCORD_VERSION} icon={icon("info")} />
+                <Cell title="NexcordTweak" value={String(native?.tweakVersion ?? "なし")} icon={<View style={{ width: 21 }} />} />
+                <DisclosureCell title="くわしい状態" subtitle="読み込み方式・モジュール・保存先" icon={<View style={{ width: 21 }} />} open={showState} onToggle={() => setShowState(!showState)} />
+                {showState ? (
+                    <FadeIn from="below" duration={180}>
+                        <Separated inset={52}>
+                            <Cell title="読み込み方式" value={String(native?.loadPath ?? "-")} icon={<View style={{ width: 21 }} />} />
+                            <Cell title="nexcord.js の取得元" value={String(native?.bundleSource ?? "-")} icon={<View style={{ width: 21 }} />} />
+                            <Cell title="Discord のモジュール" value={registry ? `${registry.size} 個（初期化済み ${countInitialized()}）` : "見つからない"} icon={<View style={{ width: 21 }} />} />
+                            <Cell title="設定の保存先" value={settingsStorage() === "SettingsManager" ? "iPhone 本体" : "保存されません"} icon={<View style={{ width: 21 }} />} />
+                        </Separated>
+                    </FadeIn>
+                ) : null}
+                {source()}
+            </Group>
+        </Stack>
     );
 }
 
 /**
  * embedded：Discord の設定の中に入れて出す（閉じるボタンは Discord の戻るボタンに任せる）。
  * そうでなければ全画面のパネル（復旧メニューから開くとき）。
+ * initialPage：最初に開くページ（Discord の設定の「テーマ」「ストア」から来たとき）。
  */
-export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean; }) {
+export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean; initialPage?: string; }) {
     const React = getReact();
-    const { View, Text, ScrollView, Pressable, Switch, Linking } = getReactNative();
+    const { View, Text, ScrollView, Pressable } = getReactNative();
     useSettingsVersion();
     Object.assign(COLORS, panelColors());
-    const [showLogs, setShowLogs] = React.useState(false);
+
+    const [nav, setNav] = React.useState<{ page: string; stack: string[]; dir: "left" | "right" | "none"; }>({ page: props.initialPage ?? HOME_PAGE, stack: [], dir: "none" });
+    const [query, setQuery] = React.useState("");
+    const [storeQuery, setStoreQuery] = React.useState("");
+    const [themeAdvanced, setThemeAdvanced] = React.useState(false);
     const [notice, setNotice] = React.useState("");
-    const [page, setPage] = React.useState<string | null>(null);
-    const openedPlugin = page ? plugins.find(p => p.name === page) : undefined;
-    const storeOpen = page === STORE_PAGE;
-    const themeOpen = page === THEME_PAGE;
-    // ストアから開いたプラグインのページは、戻るとストアに戻る
-    const [fromStore, setFromStore] = React.useState(false);
 
-    const native = (globalThis as { __NEXCORD_NATIVE__?: Record<string, unknown>; }).__NEXCORD_NATIVE__;
-    const registry = getRegistry();
-    const settings = getSettings();
+    // お知らせは少したったら消す
+    React.useEffect(() => {
+        if (!notice) return;
+        const g = globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; clearTimeout?: (id: unknown) => void; };
+        const id = g.setTimeout?.(() => setNotice(""), 5000);
+        return () => { g.clearTimeout?.(id); };
+    }, [notice]);
 
-    const copyReport = () => {
-        const report = panelActions.collectReport?.() ?? "";
-        setNotice(copyToClipboard(report) ? `診断をコピーしました（${report.length} 文字）` : "コピーできませんでした");
-    };
+    const open = (page: string) => setNav(n => ({ page, stack: [...n.stack, n.page], dir: "right" }));
+    const back = () => setNav(n => ({ page: n.stack[n.stack.length - 1] ?? HOME_PAGE, stack: n.stack.slice(0, -1), dir: "left" }));
+    const navApi: Nav = { open, back, backLabel: pageTitle(nav.stack[nav.stack.length - 1] ?? HOME_PAGE) };
 
-    // Discord の設定の中では、見出しも一緒にスクロールさせる（Discord の上の帯と重ならないように）
-    const header = (
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: props.embedded ? 4 : 20, paddingTop: props.embedded ? 4 : 20, paddingBottom: props.embedded ? 20 : 12 }}>
-            <View style={{ flex: 1 }}>
-                <Text style={{ color: COLORS.text, fontSize: 28, fontWeight: "800" }}>Nexcord</Text>
-                <Text style={{ color: COLORS.muted, fontSize: 13 }}>Nexcord Mobile {NEXCORD_VERSION}</Text>
-            </View>
-            {props.onClose && !props.embedded
-                ? <Pressable onPress={props.onClose} hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: COLORS.card }}>
-                    <Text style={{ color: COLORS.accent, fontSize: 15, fontWeight: "700" }}>閉じる</Text>
-                </Pressable>
-                : null}
-        </View>
+    const plugin = plugins.find(p => p.name === nav.page);
+    let content: unknown;
+    if (nav.page === STORE_PAGE) content = <StorePage nav={navApi} query={storeQuery} setQuery={setStoreQuery} />;
+    else if (nav.page === THEME_PAGE) content = <ThemePage nav={navApi} advancedOpen={themeAdvanced} onNotice={setNotice} />;
+    else if (plugin) content = <PluginPage plugin={plugin} nav={navApi} />;
+    else content = (
+        <HomePage
+            nav={navApi}
+            embedded={props.embedded}
+            query={query}
+            setQuery={setQuery}
+            openTheme={advanced => { setThemeAdvanced(advanced); open(THEME_PAGE); }}
+            openStore={q => { setStoreQuery(q); open(STORE_PAGE); }}
+            onNotice={setNotice}
+            onClose={props.onClose}
+        />
     );
 
     return (
         <View style={{ flex: 1, backgroundColor: COLORS.base }}>
-            {props.embedded ? null : header}
+            {props.onClose && !props.embedded ? (
+                <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 20, paddingTop: 20, paddingBottom: 4 }}>
+                    {h(Pressable, { onPress: props.onClose, hitSlop: 12, style: ({ pressed }: { pressed: boolean; }) => ({ opacity: pressed ? 0.5 : 1 }) },
+                        <Text style={{ color: COLORS.accent, fontSize: 17, fontWeight: "600" }}>閉じる</Text>)}
+                </View>
+            ) : null}
 
-            <ScrollView key={page ?? "main"} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
-                {props.embedded ? header : null}
-                {notice ? <Text style={{ color: COLORS.accent, marginBottom: 12, marginLeft: 4 }}>{notice}</Text> : null}
-
-                {openedPlugin ? <PluginPage plugin={openedPlugin} onBack={() => setPage(fromStore ? STORE_PAGE : null)} /> : null}
-                {storeOpen ? <StorePage onBack={() => { setFromStore(false); setPage(null); }} onOpen={name => { setFromStore(true); setPage(name); }} /> : null}
-                {themeOpen ? (
-                    <View>
-                        <Pressable onPress={() => setPage(fromStore ? STORE_PAGE : null)} hitSlop={12}>
-                            <Text style={{ color: COLORS.accent, fontSize: 16, marginBottom: 12, marginLeft: 4 }}>‹ 戻る</Text>
-                        </Pressable>
-                        <Text style={{ color: COLORS.text, fontSize: 26, fontWeight: "800", marginLeft: 4 }}>Nexcord テーマ</Text>
-                        <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 6, marginBottom: 16, marginLeft: 4 }}>好きな色・グラデーション・背景の画像・フォントで、Discord を Nexcord らしくします。Windows 版の NexcordTheme と同じ設定です。</Text>
-                        <ThemeSection c={COLORS} Section={Section} onNotice={setNotice} />
-                    </View>
-                ) : null}
-                {openedPlugin || storeOpen || themeOpen ? null : <View>
-
-                {plugins.some(p => p.Page && isEnabled(p)) ? (
-                    <Section title="すぐ使う">
-                        {plugins.filter(p => p.Page && isEnabled(p)).map((p, i, list) => h(Row, { key: p.name, label: p.name === "MireiAI" ? "Mirei AI を開く" : `${p.name} を開く`, onPress: () => setPage(p.name), last: i === list.length - 1 }))}
-                    </Section>
-                ) : null}
-
-                <Section title="">
-                    <Row label="Nexcord テーマ" detail={themeSummary()} onPress={() => { setFromStore(false); setPage(THEME_PAGE); }} />
-                    <Row label="Nexcord ストア" detail="ジャンル別に並んだプラグインを、スイッチひとつで追加できます。" onPress={() => { setFromStore(false); setPage(STORE_PAGE); }} last />
-                </Section>
-
-                <Section title={`プラグイン（${plugins.filter(isEnabled).length} / ${plugins.length} 個がオン）`}>
-                    {plugins.length
-                        ? plugins.map((p, i) => h(PluginRow, { key: p.name, plugin: p, last: i === plugins.length - 1, onOpen: () => setPage(p.name) }))
-                        : <Row label="まだありません" detail="Windows 版のプラグインを順に移植しています。" last />}
-                </Section>
-
-                <Section title="Nexcord の設定">
-                    <Row
-                        label="起動アニメーションを表示する"
-                        detail="Discord を起動したときに、Nexcord の起動アニメーションと読み込みの状況を表示します。「視差効果を減らす」がオンのときは表示しません。次の起動から反映されます。"
-                        right={<Switch
-                            value={settings.startupAnimation}
-                            onValueChange={(v: boolean) => updateSettings(s => { s.startupAnimation = v; })}
-                            trackColor={{ true: COLORS.accent }}
-                        />}
-                    />
-                    <Row
-                        label="Discord の設定に Nexcord を表示"
-                        detail="Discord の「設定」の一覧のいちばん上に「Nexcord」の項目を出します。Discord の設定画面がおかしくなったときはオフにしてください。次の起動から反映されます。"
-                        right={<Switch
-                            value={settings.settingsEntry}
-                            onValueChange={(v: boolean) => updateSettings(s => { s.settingsEntry = v; })}
-                            trackColor={{ true: COLORS.accent }}
-                        />}
-                    />
-                    <Row
-                        label="Discord を再読み込み"
-                        detail="「次の起動から反映」の設定を、アプリを閉じずに反映します。"
-                        onPress={() => { if (!reloadDiscord()) setNotice("再読み込みできませんでした。tweak が古い（0.0.14 より前）ためです。iPhone を振って復旧メニューの「再起動」を押してください。"); }}
-                    />
-                    <Row
-                        label="更新後に診断を表示"
-                        detail="新しい nexcord.js で最初に起動したとき、診断を表示します。"
-                        last
-                        right={<Switch
-                            value={settings.showDiagnosticsOnUpdate}
-                            onValueChange={(v: boolean) => updateSettings(s => { s.showDiagnosticsOnUpdate = v; })}
-                            trackColor={{ true: COLORS.accent }}
-                        />}
-                    />
-                </Section>
-
-                <Section title="状態">
-                    <Row label="Nexcord" value={NEXCORD_VERSION} />
-                    <Row label="NexcordTweak" value={String(native?.tweakVersion ?? "なし")} />
-                    <Row label="読み込み方式" value={String(native?.loadPath ?? "-")} />
-                    <Row label="nexcord.js の取得元" value={String(native?.bundleSource ?? "-")} />
-                    <Row label="Discord のモジュール" value={registry ? `${registry.size} 個（初期化済み ${countInitialized()}）` : "見つからない"} />
-                    <Row label="設定の保存先" value={settingsStorage() === "SettingsManager" ? "iPhone 本体" : "保存されません"} last />
-                </Section>
-
-                <Section title="開発者向け">
-                    <Row label="診断を表示" onPress={() => {
-                        if (!props.onClose) return panelActions.showDiagnostics?.();
-                        props.onClose();
-                        // 画面が閉じきる前にアラートを出すと iOS が表示を断るので、少し待つ
-                        const timer = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; }).setTimeout;
-                        if (timer) timer(() => panelActions.showDiagnostics?.(), 700);
-                        else panelActions.showDiagnostics?.();
-                    }} />
-                    <Row label="診断の詳細をコピー" onPress={copyReport} />
-                    {tweakSupports("menu") ? <Row label="復旧メニューを開く" detail="振ったり 3 本指で長押ししたりしなくても開けます。" onPress={() => sendTweakCommand("menu")} /> : null}
-                    <Row label={showLogs ? "ログを隠す" : "ログを見る"} onPress={() => setShowLogs(!showLogs)} last={!showLogs} />
-                    {showLogs ? <LogView /> : null}
-                </Section>
-
-                <Section title="情報">
-                    <Row label="ソースコード（GitHub）" detail="GPL-3.0-or-later" onPress={() => Linking?.openURL?.(REPO_URL)} last />
-                </Section>
-
-                <Text style={{ color: COLORS.muted, fontSize: 12, textAlign: "center", marginTop: 8 }}>
-                    iPhone を振るか、3 本の指で画面を長押しすると、いつでも復旧メニューを開けます。{"\n"}この画面は Discord の「設定」と復旧メニューのどちらからでも開けます。
-                </Text>
-                </View>}
+            <ScrollView key={nav.page || "home"} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: props.embedded ? 12 : 4, paddingBottom: 56 }}>
+                {h(FadeIn, { key: nav.page || "home", from: nav.dir === "none" ? "none" : nav.dir === "right" ? "right" : "left" }, content)}
             </ScrollView>
+
+            {notice ? (
+                <View pointerEvents="none" style={{ position: "absolute", left: 16, right: 16, bottom: 28 }}>
+                    {h(FadeIn, { key: notice, from: "below", style: { backgroundColor: COLORS.card, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 0.5, borderColor: tones().separator, shadowColor: "#000000", shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } } },
+                        <Text style={{ color: COLORS.text, fontSize: 14, lineHeight: 20 }}>{notice}</Text>)}
+                </View>
+            ) : null}
         </View>
     );
 }

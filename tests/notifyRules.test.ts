@@ -44,3 +44,24 @@ test("おやすみ時間中は優先ルールだけ", () => {
     assert.equal(findRule(rules, msg, false)?.id, "a");
     assert.equal(findRule(rules, msg, true)?.id, "b");
 });
+
+import { avatarUrl, defaultAvatarIndex, displayName, notificationBody, notificationTitle } from "../src/js/plugins/nexcordNotifyRules/format";
+
+test("通知の見出しと本文は Windows 版と同じ形", () => {
+    assert.equal(notificationTitle("ネクス", ""), "ネクス（通知ルール）");
+    assert.equal(notificationBody("鯖", "general", "やあ"), "鯖 #general: やあ");
+    assert.equal(notificationBody(undefined, undefined, ""), "DM: 添付ファイル");
+    assert.equal(notificationBody(undefined, undefined, "あ".repeat(200)), `DM: ${"あ".repeat(180)}…`);
+    assert.equal(displayName(undefined, { global_name: "", username: "nex" }), "nex");
+    assert.equal(displayName("友", { username: "nex" }), "友");
+});
+
+test("既定のアバターの番号は Discord の決まりと同じ", () => {
+    for (const id of ["80351110224678912", "1234567890123456789", "999999999999999999", "0"]) {
+        assert.equal(defaultAvatarIndex(id), Number((BigInt(id) >> BigInt(22)) % BigInt(6)), id);
+    }
+    assert.equal(defaultAvatarIndex("1", "1337"), 2);
+    assert.equal(avatarUrl({ id: "1", avatar: "abc" }), "https://cdn.discordapp.com/avatars/1/abc.png?size=128");
+    assert.equal(avatarUrl({ id: "1", discriminator: "0004" }), "https://cdn.discordapp.com/embed/avatars/4.png");
+    assert.equal(avatarUrl(undefined), undefined);
+});

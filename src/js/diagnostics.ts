@@ -25,6 +25,8 @@ function chatInputReport() {
 }
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
 import { tweakSupports } from "./native/commands";
+import { actionSheetState } from "./api/actionSheet";
+import { messageRowsState } from "./api/messageRows";
 
 declare const NEXCORD_VERSION: string;
 
@@ -71,6 +73,8 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("テーマ", `変換 ${themeState.resolver} / 置き換え ${themeState.replaced} 回`);
     add("送信前の処理", messageEventsState.status);
     add("動いているプラグイン", plugins.filter(p => isRunning(p.name)).map(p => p.name).join(", ") || "なし");
+    add("長押しメニュー", `${actionSheetState.status}（${actionSheetState.method || "-"}）`);
+    add("メッセージの行", `${messageRowsState.status}（${messageRowsState.via || "-"}、行 ${messageRowsState.rows}・変更 ${messageRowsState.changed}・拒否 ${messageRowsState.rejected}）`);
     if (isRunning("MireiAI")) add("Mirei のボタン", chatInputReport());
     if (isRunning("NexcordNotifyRules")) add("通知ルール", `${notifyState.status}（知らせた数 ${notifyState.shown}）`);
 

@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { scanText, TOKEN_RE } from "../src/js/plugins/nexcordShield/scan";
+import { hostForScan, reasonText, scanText, threatLines, TOKEN_RE } from "../src/js/plugins/nexcordShield/scan";
 
 const reasons = (text: string) => scanText(text).map(t => `${t.host}:${t.reason}`);
 
@@ -43,4 +43,19 @@ test("トークンらしき文字列", () => {
     assert.equal(TOKEN_RE.test(fake), true);
     assert.equal(TOKEN_RE.test(`mfa.${"q".repeat(84)}`), true);
     assert.equal(TOKEN_RE.test("こんにちは https://discord.com"), false);
+});
+
+test("\\ で区切った URL でも Windows 版と同じく本当のホストを見る", () => {
+    assert.deepEqual(reasons("https://dlscord.com\\@discord.com/x"), ["dlscord.com:lookalike"]);
+});
+
+test("全角の英数字は半角にそろえてから見る（Windows 版の URL と同じ）", () => {
+    assert.deepEqual(reasons("https://ｄｉｓｃｏｒｄ.com/x"), []);
+    assert.deepEqual(reasons("https://ｄｌｓｃｏｒｄ.com/x"), ["dlscord.com:lookalike"]);
+    assert.equal(hostForScan("https://ＥＸＡＭＰＬＥ．com/"), "example.com");
+});
+
+test("警告の文は Windows 版の文言と同じ", () => {
+    assert.equal(threatLines([{ host: "1.2.3.4", reason: "ip" }]), "1.2.3.4: ドメインではなく IP アドレスを直接指しています");
+    assert.equal(reasonText("gift"), "偽の Nitro ギフトの可能性があります");
 });

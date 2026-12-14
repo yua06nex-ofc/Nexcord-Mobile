@@ -101,3 +101,91 @@ test("送信前の処理は sendMessage を包み、止めることもできる"
     assert.deepEqual(sent, [["c1", "HI"], ["c1", "bye"]]);
     setRegistryForTesting(null);
 });
+
+// ---- 改良したところのテスト ----
+
+import { cleanMessage } from "../src/js/plugins/clearURLs";
+import { shouldSign } from "../src/js/plugins/signature";
+import { effectiveList, implicitReason, isExplicitlyDisallowed, locationOf, shouldHideTyping, toggleLocation, toMillis, type TypingSettings } from "../src/js/plugins/silentTyping/logic";
+import { graphemes } from "../src/js/plugins/talkInReverse";
+import { parseBlockedWords } from "../src/js/plugins/writeUpperCase";
+import { reapplyOnOpen } from "../src/js/plugins/noNitroUpsell";
+
+test("ClearURLs はメッセージの中のリンクを掃除し、変わったかを返す", () => {
+    const rules = buildRules({ g: { urlPattern: ".*", rules: ["utm_[a-z]+"] } } as never);
+    const msg = { content: "見て https://example.com/a?utm_source=x&id=1 です" };
+    assert.equal(cleanMessage(msg, rules), true);
+    assert.equal(msg.content, "見て https://example.com/a?id=1 です");
+    assert.equal(cleanMessage({ content: "リンクなし" }, rules), false);
+    assert.equal(cleanUrl("https://example.com/?&", rules), "https://example.com/?&");
+    assert.deepEqual(buildRules({ bad: { urlPattern: "(" }, none: {} } as never), []);
+});
+
+test("Signature は署名が空なら付けない", () => {
+    assert.equal(shouldSign(true, "Nexcord"), true);
+    assert.equal(shouldSign(true, "  "), false);
+    assert.equal(shouldSign(false, "Nexcord"), false);
+});
+
+const typing = (patch: Partial<TypingSettings> = {}): TypingSettings => ({
+    enabledGlobally: true, defaultHidden: true, enabledLocations: "", disabledLocations: "",
+    alwaysEnableInActiveVoiceChat: false, temporaryEnableThresholdServers: 0, temporaryEnableThresholdDirectMessages: 0, ...patch
+});
+
+test("SilentTyping の判定は Windows 版と同じ", () => {
+    assert.equal(isExplicitlyDisallowed(typing(), "c1", "g1"), true);
+    assert.equal(isExplicitlyDisallowed(typing({ disabledLocations: "g1" }), "c1", "g1"), false);
+    assert.equal(isExplicitlyDisallowed(typing({ defaultHidden: false }), "c1"), false);
+    assert.equal(isExplicitlyDisallowed(typing({ defaultHidden: false, enabledLocations: "c1" }), "c1"), true);
+    assert.equal(isExplicitlyDisallowed(typing({ enabledGlobally: false }), "c1"), false);
+    assert.deepEqual(effectiveList(typing({ disabledLocations: " a, ,b " })), ["a", "b"]);
+    assert.equal(locationOf(typing({ disabledLocations: "g1" }), "c1", "g1"), "guild");
+});
+
+test("SilentTyping はボイスチャンネルと送ったばかりのときは出す", () => {
+    const ctx = { channelId: "c1", guildId: "g1", channelFound: true, now: 10_000 };
+    assert.equal(implicitReason(typing({ alwaysEnableInActiveVoiceChat: true }), { ...ctx, voiceChannelId: "c1" }), 1);
+    assert.equal(implicitReason(typing({ temporaryEnableThresholdServers: 5 }), { ...ctx, lastOwnMessageAt: 6_000 }), 2);
+    assert.equal(implicitReason(typing({ temporaryEnableThresholdServers: 5 }), { ...ctx, lastOwnMessageAt: 4_000 }), 0);
+    assert.equal(implicitReason(typing({ temporaryEnableThresholdServers: 5 }), { ...ctx, channelFound: false, lastOwnMessageAt: 9_000 }), 0);
+    assert.equal(shouldHideTyping(typing({ temporaryEnableThresholdServers: 5 }), { ...ctx, lastOwnMessageAt: 9_000 }), false);
+    assert.equal(shouldHideTyping(typing(), ctx), true);
+});
+
+test("SilentTyping の場所の切り替えと時刻の読み取り", () => {
+    assert.deepEqual(toggleLocation(typing({ disabledLocations: "a" }), "b"), { key: "disabledLocations", value: "a, b" });
+    assert.deepEqual(toggleLocation(typing({ disabledLocations: "a, b" }), "a"), { key: "disabledLocations", value: "b" });
+    assert.deepEqual(toggleLocation(typing({ defaultHidden: false }), "c"), { key: "enabledLocations", value: "c" });
+    assert.equal(toMillis(new Date(5)), 5);
+    assert.equal(toMillis({ valueOf: () => 7 }), 7);
+    assert.equal(toMillis("1970-01-01T00:00:00.010Z"), 10);
+    assert.equal(toMillis("x"), undefined);
+});
+
+test("TalkInReverse は絵文字のまとまりとメンション・リンクを壊さない", () => {
+    for (const useSegmenter of [true, false]) {
+        assert.deepEqual(graphemes("a👍🏽👨‍👩‍👧🇯🇵が", useSegmenter), ["a", "👍🏽", "👨‍👩‍👧", "🇯🇵", "が"]);
+    }
+    assert.equal(reverseText("hi <@123> https://a.b/c ok"), "ko https://a.b/c <@123> ih");
+    assert.equal(reverseText("<:nex:42>ab"), "ba<:nex:42>");
+});
+
+test("WriteUpperCase は空の言葉を無視し、カンマの前後の空白を問わない", () => {
+    assert.deepEqual(parseBlockedWords("http,https ,  , OK"), ["http", "https", "ok"]);
+    const msg = { content: "hello. ok then" };
+    capitalize(msg, "");
+    assert.equal(msg.content, "Hello. Ok then");
+});
+
+test("Unindent は変わったかを返す", () => {
+    assert.equal(unindentMessage({ content: "コードなし" }), false);
+    assert.equal(unindentMessage({ content: "```\n  a\n```" }), true);
+});
+
+test("NoNitroUpsell の接続し直したときの処理は Windows 版と同じ条件", () => {
+    const state: Record<string, unknown> = { premiumTypeActual: 2, premiumTypeOverride: undefined };
+    assert.equal(reapplyOnOpen(state), true);
+    assert.equal(state.premiumTypeOverride, 2);
+    assert.equal(reapplyOnOpen({ premiumTypeActual: 0 }), false);
+    assert.equal(reapplyOnOpen(undefined), false);
+});

@@ -9,7 +9,8 @@
 import { clampSlider, type OptionDef } from "../api/options";
 import type { PluginDef } from "../api/plugins";
 import { readClipboard } from "../native/modules";
-import { ChoiceChips, StepSlider } from "./controls";
+import { ChoiceChips, PrimaryButton, StepSlider } from "./controls";
+import { withAlpha } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
 import { reloadDiscord } from "./ThemeSection";
 
@@ -44,7 +45,7 @@ export function validateOption(def: OptionDef, value: unknown): string | null {
     }
 }
 
-function OptionRow(props: { def: OptionDef; value: unknown; onChange: (value: unknown) => void; c: Colors; }) {
+function OptionRow(props: { def: OptionDef; value: unknown; onChange: (value: unknown) => void; c: Colors; first?: boolean; }) {
     const React = getReact();
     const { View, Text, Switch, TextInput, Pressable } = getReactNative();
     const { c } = props;
@@ -89,11 +90,13 @@ function OptionRow(props: { def: OptionDef; value: unknown; onChange: (value: un
     };
     const label = (
         <View style={{ flex: 1, paddingRight: 8 }}>
-            <Text style={{ color: c.text, fontSize: 15 }}>{def.label}{def.restartNeeded ? "（再起動で反映）" : ""}</Text>
-            {def.description ? <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>{def.description}</Text> : null}
+            <Text style={{ color: c.text, fontSize: 16 }}>{def.label}</Text>
+            {def.description || def.restartNeeded
+                ? <Text style={{ color: c.muted, fontSize: 13, lineHeight: 17, marginTop: 2 }}>{[def.description, def.restartNeeded ? "再起動で反映されます" : ""].filter(Boolean).join("。")}</Text>
+                : null}
         </View>
     );
-    const rowStyle = { paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border, opacity: disabled ? 0.5 : 1 };
+    const rowStyle = optionRowStyle(c, !!props.first, disabled);
     const problem = error ? <Text style={{ color: c.danger ?? "#f0475a", fontSize: 12, marginTop: 4 }}>{error}</Text> : null;
 
     if (def.type === "boolean") {
@@ -126,8 +129,8 @@ function OptionRow(props: { def: OptionDef; value: unknown; onChange: (value: un
         );
     }
     const secret = def.type === "string" && !!def.secret;
-    const link = (title: string, onPress: () => void) => h(Pressable, { onPress, hitSlop: 8, style: { marginLeft: 14 } },
-        <Text style={{ color: c.accent, fontSize: 13, fontWeight: "600" }}>{title}</Text>);
+    const link = (title: string, onPress: () => void) => h(Pressable, { onPress, hitSlop: 8, style: { marginLeft: 16 } },
+        <Text style={{ color: c.accent, fontSize: 14 }}>{title}</Text>);
     return (
         <View style={rowStyle}>
             <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
@@ -157,32 +160,40 @@ function OptionRow(props: { def: OptionDef; value: unknown; onChange: (value: un
                     if (def.type === "number" && parseOptionText(def, text) === undefined) setText(String(props.value ?? ""));
                 }}
                 returnKeyType="done"
-                style={{ color: c.text, fontSize: 15, marginTop: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: c.border }}
+                style={{ color: c.text, fontSize: 15, marginTop: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: withAlpha(c.text, 0.06) }}
             /> : <Text style={{ color: c.muted }}>{String(props.value)}</Text>}
             {problem}
         </View>
     );
 }
 
+/** 設定の 1 行の外側。行の間は、左を少しあけた細い線（iOS の設定と同じ） */
+function optionRowStyle(c: Colors, first: boolean, disabled: boolean) {
+    return {
+        paddingHorizontal: 16, paddingVertical: 11, opacity: disabled ? 0.5 : 1,
+        ...first ? {} : { borderTopWidth: 0.5, borderTopColor: withAlpha(c.text, 0.09) }
+    };
+}
+
 /** プラグインの設定項目（なければ何も出さない） */
 export function PluginOptionList(props: { plugin: PluginDef; c: Colors; }) {
     const React = getReact();
-    const { View, Text, Pressable } = getReactNative();
+    const { View } = getReactNative();
     const { plugin, c } = props;
     const options = plugin.settings;
     const [, rerender] = React.useState(0);
     const [restart, setRestart] = React.useState(false);
     if (!options) return null;
     const store = options.store as Record<string, unknown>;
+    const visible = Object.entries(options.defs as Record<string, OptionDef>).filter(([, def]) => !def.hidden);
     return (
-        <View style={{ paddingHorizontal: 16 }}>
-            {Object.entries(options.defs as Record<string, OptionDef>).map(([key, def]) => {
-                if (def.hidden) return null;
+        <View>
+            {visible.map(([key, def], index) => {
                 if (def.type === "component") {
-                    return h(View, { key, style: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border, opacity: def.disabled?.() ? 0.5 : 1 } }, h(def.component, null));
+                    return h(View, { key, style: optionRowStyle(c, index === 0, !!def.disabled?.()) }, h(def.component, null));
                 }
                 return h(OptionRow, {
-                    key, def, c,
+                    key, def, c, first: index === 0,
                     value: store[key],
                     onChange: (value: unknown) => {
                         store[key] = value;
@@ -192,10 +203,7 @@ export function PluginOptionList(props: { plugin: PluginDef; c: Colors; }) {
                     }
                 });
             })}
-            {restart ? h(Pressable, { onPress: () => reloadDiscord(), style: { marginVertical: 10 } },
-                <View style={{ backgroundColor: c.accent, borderRadius: 10, paddingVertical: 10, alignItems: "center" }}>
-                    <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "700" }}>Discord を再起動して反映</Text>
-                </View>) : null}
+            {restart ? <View style={{ padding: 12 }}><PrimaryButton label="Discord を再起動して反映" onPress={() => { reloadDiscord(); }} /></View> : null}
         </View>
     );
 }

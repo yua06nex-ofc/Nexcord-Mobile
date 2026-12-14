@@ -4,7 +4,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Windows 版 src/equicordplugins/nexcordShield/scan.ts の移植。
- * 判定は同じ。React Native の URL が使えないため、ホスト名の取り出しだけ lib/url.ts に置き換えた。
+ * 判定（公式ドメイン・似せたドメイン・ギフト・国際化ドメイン・IP アドレス）は同じ。
+ * React Native の URL が使えないため、ホスト名の取り出しだけ lib/url.ts に置き換えた。
+ * Windows 版の new URL と同じ結果になるように、次のことをしてからホスト名を取り出す：
+ *   ・\ を / として扱う（https://偽物\@discord.com のような書き方で、本物のホストを見落とさないため）
+ *   ・全角の英数字などを半角にそろえる（URL の国際化ドメインの変換と同じ。ｄｉｓｃｏｒｄ.com は discord.com）
+ * IP アドレスは、Windows 版の IPv4 に加えて [IPv6] も IP として警告する。
  */
 
 import { hostOf, isIpHost } from "../../lib/url";
@@ -30,6 +35,36 @@ const SECOND_LEVEL = new Set(["co", "com", "net", "org", "ac", "ne", "or", "go",
 const NON_ASCII = /[^\x00-\x7f]/;
 
 export const TOKEN_RE = /\b[MNO][\w-]{23,27}\.[\w-]{6}\.[\w-]{27,40}\b|\bmfa\.[\w-]{80,95}\b/;
+
+/** 警告の理由の文（Windows 版の shield.reason.* と同じ） */
+export function reasonText(reason: ThreatReason) {
+    switch (reason) {
+        case "lookalike": return "Discord や有名サービスに似せた偽ドメインの可能性があります";
+        case "gift": return "偽の Nitro ギフトの可能性があります";
+        case "punycode": return "見た目をごまかした国際化ドメインです";
+        case "ip": return "ドメインではなく IP アドレスを直接指しています";
+    }
+}
+
+/** 警告の見出し（shield.warning.title） */
+export const WARNING_TITLE = "Nexcord Shield: 危険なリンクの可能性があります";
+
+/** 警告の行（shield.warning.item：「ホスト: 理由」） */
+export function threatLines(threats: Threat[]) {
+    return threats.map(({ host, reason }) => `${host}: ${reasonText(reason)}`).join("\n");
+}
+
+/** URL の書き方の違いをならしてから、ホスト名を取り出す（Windows 版の new URL(...).hostname に近づける） */
+export function hostForScan(raw: string) {
+    const host = hostOf(raw.replace(/\\/g, "/"));
+    if (!host) return null;
+    let plain = host;
+    try {
+        // 全角の英数字や合字などを普通の文字にそろえる（国際化ドメインの変換の一部と同じ）
+        if (NON_ASCII.test(host)) plain = host.normalize("NFKC").toLowerCase().replace(/[。．｡]/g, ".");
+    } catch { }
+    return plain;
+}
 
 function isOfficial(host: string) {
     return OFFICIAL.some(domain => host === domain || host.endsWith(`.${domain}`));
@@ -92,7 +127,7 @@ export function scanText(text: string): Threat[] {
     const giftText = GIFT_TEXT.test(text);
 
     for (const raw of extractUrls(text)) {
-        const parsed = hostOf(raw);
+        const parsed = hostForScan(raw);
         if (!parsed) continue;
         const host = parsed.replace(/^www\./, "").replace(/\.$/, "");
         if (seen.has(host) || isOfficial(host)) continue;
