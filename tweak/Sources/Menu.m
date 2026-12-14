@@ -29,6 +29,10 @@ static UIViewController *TopViewController(void) {
     return top;
 }
 
+UIViewController *NXTopViewController(void) {
+    return TopViewController();
+}
+
 void NXReloadApp(void) {
     // 自分で選んだ再起動は「起動に失敗した」と数えない（数えると、すぐに再起動を重ねただけでセーフモードになる）
     NXMarkBootHealthy();

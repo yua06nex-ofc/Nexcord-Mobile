@@ -100,3 +100,26 @@ test("組み立てた IPA の中身", () => {
     assert.equal(info.CFBundleIconName, undefined);
     assert.ok(out[app + "NexcordIcon60x60@3x.png"]);
 });
+
+test("Nexcord のアイコンを切り替えアイコンとして足し、Discord のものも残す", () => {
+    const png = (n: number) => new Uint8Array([n]);
+    const ipa = fakeIpa(fakeMachO());
+    const files = unzipSync(ipa);
+    const app = "Payload/Discord.app/";
+    const info = readPlist(files[app + "Info.plist"]);
+    info.CFBundleIcons = { CFBundlePrimaryIcon: { CFBundleIconName: "AppIcon" }, CFBundleAlternateIcons: { Rainbow: { CFBundleIconName: "Rainbow" } } };
+    files[app + "Info.plist"] = new Uint8Array(writePlist(info));
+    const out = unzipSync(buildIpa(zipSync(files), {
+        dylib: new Uint8Array([1]),
+        resources: { "nexcord.js": new Uint8Array([1]) },
+        icon: png(9),
+        alternateIcons: { Sakura: { 120: png(1), 152: png(2), 180: png(3) } }
+    }));
+    assert.deepEqual([...out[app + "NexcordAlt-Sakura@2x.png"]], [1]);
+    assert.deepEqual([...out[app + "NexcordAlt-Sakura@2x~ipad.png"]], [2]);
+    assert.deepEqual([...out[app + "NexcordAlt-Sakura@3x.png"]], [3]);
+    const icons = readPlist(out[app + "Info.plist"]).CFBundleIcons as any;
+    assert.deepEqual(icons.CFBundlePrimaryIcon, { CFBundleIconFiles: ["NexcordIcon60x60"] });
+    assert.deepEqual(icons.CFBundleAlternateIcons.Rainbow, { CFBundleIconName: "Rainbow" });
+    assert.deepEqual(icons.CFBundleAlternateIcons["NexcordAlt-Sakura"], { CFBundleIconFiles: ["NexcordAlt-Sakura"], UIPrerenderedIcon: false });
+});

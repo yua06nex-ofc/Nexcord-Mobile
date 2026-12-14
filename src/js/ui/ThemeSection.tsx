@@ -16,6 +16,7 @@ import { THEME_DEFAULTS, themeSettings, type ThemeSettings } from "../theme";
 import { Cell, ChoiceChips, DisclosureCell, Group, PrimaryButton, Reveal, SwitchCell } from "./controls";
 import { COLORS, tones } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
+import { APP_ICONS, canSetAppIcon, currentAppIcon, iconPreviewUri, setAppIcon } from "../native/appIcon";
 import { BackgroundDetails, BackgroundPhotos, FontGroup, NotYetOnIOS, ShareCodeGroup } from "./ThemeExtras";
 
 /**
@@ -186,6 +187,8 @@ export function ThemeSection(props: { onNotice: (text: string) => void; advanced
 
             <BackgroundPhotos {...extras} />
 
+            <AppIconGroup onNotice={props.onNotice} />
+
             <Group>
                 <DisclosureCell title="くわしい設定" subtitle="グラデーション・画像の調整・フォント・共有コード" open={advanced} onToggle={() => setAdvanced(!advanced)} />
             </Group>
@@ -201,3 +204,36 @@ export function ThemeSection(props: { onNotice: (text: string) => void; advanced
 }
 
 void h;
+
+/** ホーム画面のアプリのアイコン（ゆづきさんの Nexcord のアイコンから選ぶ） */
+function AppIconGroup(props: { onNotice: (text: string) => void; }) {
+    const React = getReact();
+    const { View, Text, Pressable, Image, ScrollView } = getReactNative();
+    const [current, setCurrent] = React.useState(currentAppIcon());
+    const [busy, setBusy] = React.useState(false);
+    const usable = canSetAppIcon();
+    const choose = async (id: string) => {
+        if (busy || id === current) return;
+        setBusy(true);
+        try {
+            const result = await setAppIcon(id);
+            if (result.ok) setCurrent(id);
+            else props.onNotice(`アイコンを替えられませんでした（${result.error || "不明なエラー"}）`);
+        } finally {
+            setBusy(false);
+        }
+    };
+    const tiles = APP_ICONS.map(icon => {
+        const selected = icon.id === current;
+        return h(Pressable, { key: icon.id, onPress: () => usable && choose(icon.id), accessibilityLabel: icon.label, style: { alignItems: "center", marginRight: 14, opacity: usable ? 1 : 0.5 } },
+            <View style={{ padding: 3, borderRadius: 19, borderWidth: 2, borderColor: selected ? icon.accent : "transparent" }}>
+                {Image ? h(Image, { source: { uri: iconPreviewUri(icon.id) }, style: { width: 56, height: 56, borderRadius: 14 } }) : null}
+            </View>,
+            <Text style={{ color: selected ? COLORS.text : COLORS.muted, fontSize: 12, marginTop: 4, fontWeight: selected ? "600" : "400" }}>{icon.label}</Text>);
+    });
+    return (
+        <Group title="アプリのアイコン" footer={usable ? "ホーム画面の Nexcord のアイコンを替えます。替えると iOS の確認が出ます。" : "アイコンを替えるには、新しい IPA を入れ直してください。"}>
+            {ScrollView ? h(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, contentContainerStyle: { paddingHorizontal: 14, paddingVertical: 12 } }, tiles) : <View style={{ flexDirection: "row", flexWrap: "wrap", padding: 12 }}>{tiles}</View>}
+        </Group>
+    );
+}

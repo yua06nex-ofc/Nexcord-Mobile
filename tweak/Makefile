@@ -14,7 +14,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = NexcordTweak
 NexcordTweak_FILES = Tweak.x Sideloading.x $(wildcard Sources/*.m)
 NexcordTweak_CFLAGS = -fobjc-arc -DNX_VERSION=\"$(PACKAGE_VERSION)\"
-NexcordTweak_FRAMEWORKS = Foundation UIKit Security AVFoundation CoreMedia
+NexcordTweak_FRAMEWORKS = Foundation UIKit Security AVFoundation CoreMedia PhotosUI
 # CydiaSubstrate に頼らず ObjC ランタイムで差し替える。脱獄なしの IPA でもそのまま動く
 NexcordTweak_LOGOS_DEFAULT_GENERATOR = internal
 

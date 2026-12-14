@@ -6,7 +6,8 @@
 
 // Nexcord の JS から tweak に頼みごとをする仕組み。
 // 公開版の Discord では JS から Discord を再読み込みできないため、JS は React Native の SettingsManager で
-// NSUserDefaults の "nexcord.command" に {"id": …, "action": "reload"} を書き、tweak がそれを見て実行する。
+// NSUserDefaults の "nexcord.command" に {"id": …, "action": "reload", "payload": {…}} を書き、tweak がそれを見て実行する。
+// 結果を返す操作（写真を選ぶなど）は、NexcordBridge.onNativeResult(id, result) で JS に返す（Media.m）。
 
 #import <UIKit/UIKit.h>
 #import "Nexcord.h"
@@ -33,6 +34,8 @@ static void HandleCommand(void) {
         NXReloadApp();
     } else if ([action isEqualToString:@"menu"]) {
         NXShowRecoveryMenu();
+    } else if (![action isKindOfClass:[NSString class]] || !NXHandleMediaCommand(action, command)) {
+        NXLog(@"知らない頼みごとです: %@", action);
     }
 }
 

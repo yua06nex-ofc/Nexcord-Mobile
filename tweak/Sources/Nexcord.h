@@ -7,6 +7,7 @@
 #import <Foundation/Foundation.h>
 
 @class UIWindow;
+@class UIViewController;
 
 #define NX_DISCORD_BUNDLE_ID @"com.hammerandchisel.discord"
 #define NX_UPDATE_URL @"https://github.com/yua06nex-ofc/Nexcord-Mobile/releases/latest/download/nexcord.js"
@@ -69,5 +70,9 @@ void NXShowRecoveryMenu(void);
 void NXReloadApp(void);
 /** JS からの頼みごと（再読み込みなど）を受け付ける（Commands.m）。起動時に 1 回呼ぶ */
 void NXCommandsBegin(void);
+/** いちばん上に出ている画面（Menu.m） */
+UIViewController *NXTopViewController(void);
+/** 写真を選ぶ・ファイルを共有する・背景の写真を消す（Media.m）。その操作なら YES */
+BOOL NXHandleMediaCommand(NSString *action, NSDictionary *command);
 /** 3 本の指の長押しで復旧メニューを開けるようにする（窓ごとに 1 回） */
 void NXAttachMenuGesture(UIWindow *window);

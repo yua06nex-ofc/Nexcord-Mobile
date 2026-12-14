@@ -10,7 +10,7 @@
 
 import { getNativeModule } from "./modules";
 
-export type TweakCommand = "reload" | "menu" | "pickImage" | "shareFile" | "deleteBackground";
+export type TweakCommand = "reload" | "menu" | "pickImage" | "shareFile" | "deleteBackground" | "setAppIcon";
 
 let counter = 0;
 

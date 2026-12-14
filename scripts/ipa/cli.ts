@@ -10,7 +10,7 @@
 //
 // --parts を省くと、GitHub の最新リリースから NexcordTweak.dylib と NexcordResources.bundle.zip を取ってくる。
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,6 +77,7 @@ async function main() {
         dylib,
         resources: readResourcesZip(resourcesZip),
         icon: existsSync(iconPath) ? new Uint8Array(readFileSync(iconPath)) : undefined,
+        alternateIcons: readAlternateIcons(join(ROOT, "assets", "icons")),
         keepExtensions: flag("--keep-extensions")
     });
     const outPath = resolve(value("--out") ?? "Nexcord.ipa");
@@ -86,3 +87,17 @@ async function main() {
 }
 
 main().catch(err => fail(err instanceof Error ? err.message : String(err)));
+
+/** assets/icons の「名前-120.png・名前-152.png・名前-180.png」をまとめる（3 つそろったものだけ） */
+function readAlternateIcons(dir: string) {
+    if (!existsSync(dir)) return undefined;
+    const icons: Record<string, { 120: Uint8Array; 152: Uint8Array; 180: Uint8Array; }> = {};
+    for (const file of readdirSync(dir)) {
+        const match = /^([A-Za-z0-9]+)-180\.png$/.exec(file);
+        if (!match) continue;
+        const read = (size: number) => join(dir, `${match[1]}-${size}.png`);
+        if (![120, 152].every(size => existsSync(read(size)))) continue;
+        icons[match[1]] = { 120: new Uint8Array(readFileSync(read(120))), 152: new Uint8Array(readFileSync(read(152))), 180: new Uint8Array(readFileSync(read(180))) };
+    }
+    return icons;
+}

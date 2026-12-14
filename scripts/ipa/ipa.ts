@@ -105,8 +105,15 @@ export interface BuildOptions {
     /** NexcordResources.bundle の中身（bundle 内の相対パス → データ） */
     resources: Files;
     icon?: Uint8Array;
+    /** 切り替えて使うアイコン（名前 → 大きさごとの PNG。120 は iPhone の @2x、180 は @3x、152 は iPad） */
+    alternateIcons?: Record<string, { 120: Uint8Array; 152: Uint8Array; 180: Uint8Array; }>;
     displayName?: string;
     keepExtensions?: boolean;
+}
+
+/** Nexcord の切り替えアイコンの、IPA の中の名前（tweak に渡す名前と同じ） */
+export function alternateIconName(name: string) {
+    return `NexcordAlt-${name}`;
 }
 
 export function buildIpa(ipa: Uint8Array, options: BuildOptions): Uint8Array {
@@ -140,7 +147,17 @@ export function buildIpa(ipa: Uint8Array, options: BuildOptions): Uint8Array {
         files[`${appDir}${ICON_NAME}60x60@2x.png`] = options.icon;
         files[`${appDir}${ICON_NAME}60x60@3x.png`] = options.icon;
         const primary = { CFBundleIconFiles: [`${ICON_NAME}60x60`] };
-        info.CFBundleIcons = { CFBundlePrimaryIcon: primary };
+        // Discord の切り替えアイコン（アプリのアイコンの設定）は残し、Nexcord のアイコンを足す
+        const oldAlternates = ((info.CFBundleIcons as PlistDict | undefined)?.CFBundleAlternateIcons ?? {}) as PlistDict;
+        const alternates: PlistDict = { ...oldAlternates };
+        for (const [name, sizes] of Object.entries(options.alternateIcons ?? {})) {
+            const file = alternateIconName(name);
+            files[`${appDir}${file}@2x.png`] = sizes[120];
+            files[`${appDir}${file}@3x.png`] = sizes[180];
+            files[`${appDir}${file}@2x~ipad.png`] = sizes[152];
+            alternates[file] = { CFBundleIconFiles: [file], UIPrerenderedIcon: false };
+        }
+        info.CFBundleIcons = Object.keys(alternates).length ? { CFBundlePrimaryIcon: primary, CFBundleAlternateIcons: alternates } : { CFBundlePrimaryIcon: primary };
         delete info["CFBundleIcons~ipad"];
         delete info.CFBundleIconName;
     }
