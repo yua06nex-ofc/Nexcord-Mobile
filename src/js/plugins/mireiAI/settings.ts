@@ -18,30 +18,64 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
     openrouter: "OpenRouter"
 };
 
+/** 用途ごとに先に使うサービス（Mirei AI の設計の表のとおり） */
+export const AUTO_ORDER: Record<"chat" | "long" | "translate", Provider[]> = {
+    // 会話・下書き：NVIDIA（qwen3.8-27b）→ Groq（qwen3-32b）→ Gemini
+    chat: ["nvidia", "groq", "gemini", "openrouter"],
+    // 長文の要約・解説：Gemini（100 万トークン）→ NVIDIA
+    long: ["gemini", "nvidia", "groq", "openrouter"],
+    // 翻訳：Gemini → NVIDIA → Groq
+    translate: ["gemini", "nvidia", "groq", "openrouter"]
+};
+
+/** 実際に使う順番。おまかせのときは用途の順番を先に、決めた順番を後ろに足す（重なりは外す） */
+export function providerOrderFor(use: keyof typeof AUTO_ORDER, routing: string, order: string): Provider[] {
+    const own = parseOrder(order);
+    if (routing !== "auto") return own;
+    const merged = [...AUTO_ORDER[use], ...own];
+    return merged.filter((p, i) => merged.indexOf(p) === i);
+}
+
 export function parseOrder(value: string): Provider[] {
     const ids = value.split(/[\s,>]+/).map(s => s.toLowerCase()).filter(Boolean);
     return ids.filter((id, i): id is Provider => (PROVIDERS as readonly string[]).includes(id) && ids.indexOf(id) === i);
 }
 
 export const settings = definePluginSettings({
+    routing: {
+        type: "select",
+        label: "AI サービスの選び方",
+        description: "おまかせ：翻訳と要約は Gemini、会話と下書きは NVIDIA を先に使います（キーがあるものだけ）。決めた順番：下の順番どおりに使います",
+        options: [
+            { label: "用途に合わせておまかせ", value: "auto" },
+            { label: "決めた順番", value: "order" }
+        ],
+        default: "auto"
+    },
     providerOrder: {
         type: "string",
         label: "使う AI サービスの順番",
-        description: "カンマで区切って並べる。うまくいかない・上限に達したときは次のものを使う（nvidia, gemini, groq, openrouter）",
+        description: "カンマで区切って並べる。うまくいかない・上限に達したときは次のものを使う（nvidia, gemini, groq, openrouter）。おまかせのときは、最後の予備の順番になります",
         default: "nvidia, gemini, groq, openrouter"
     },
     nvidiaKey: { type: "string", secret: true, label: "NVIDIA Build の API キー", description: "無料の枠は、開発やお試し向けです", default: "" },
-    nvidiaModel: { type: "string", label: "NVIDIA Build のモデル", default: "moonshotai/kimi-k3.1-pro" },
+    nvidiaModel: { type: "string", label: "NVIDIA Build のモデル", default: "qwen/qwen3.8-27b" },
     geminiKey: { type: "string", secret: true, label: "Google Gemini の API キー", description: "AI Studio で作るキー。無料の枠では、送った内容が Google の製品の改善に使われることがあります", default: "" },
     geminiModel: { type: "string", label: "Google Gemini のモデル", default: "gemini-3.8-flash" },
     groqKey: { type: "string", secret: true, label: "Groq の API キー", default: "" },
-    groqModel: { type: "string", label: "Groq のモデル", default: "openai/gpt-oss-120b" },
+    groqModel: { type: "string", label: "Groq のモデル", default: "qwen/qwen3-32b" },
     openrouterKey: { type: "string", secret: true, label: "OpenRouter の API キー", default: "" },
     openrouterModel: { type: "string", label: "OpenRouter のモデル", default: "openrouter/free" },
+    showBanner: {
+        type: "boolean",
+        label: "チャット欄の下に Mirei のバナーを出す",
+        description: "入力欄のすぐ下に、要約や下書きをすぐ頼めるバナーを出します。表示がおかしいときはオフにしてください",
+        default: true
+    },
     showChatButton: {
         type: "boolean",
         label: "チャット欄に Mirei のボタンを出す",
-        description: "入力欄の右上に浮かぶ雲のボタン。押すと Mirei のバーが開きます",
+        description: "入力欄の右上に浮かぶ雲のボタン。押すと Mirei のバーが開きます。右へはらうと画面の端にしまえます",
         default: true
     },
     allowDMs: {

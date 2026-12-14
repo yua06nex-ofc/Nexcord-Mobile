@@ -8,13 +8,14 @@
  * 下からせり上がるバー（シート）を開く。Mirei の絵（待機中・考え中・返信中）は動く WebP。
  */
 
+import { getSettings, onSettingsChange, updateSettings } from "../../api/settings";
 import { copyToClipboard } from "../../native/modules";
 import { panelColors } from "../../theme";
 import { COLORS } from "../../ui/panelColors";
 import { Fragment, getReact, getReactNative, h } from "../../ui/react";
 import { canReadChannel, currentChannel, type MireiAnswer, type MireiTask, runMirei } from "./api";
 import { chatInputState, onChatInputChange } from "./chatInput";
-import { BUTTON_BOTTOM, buttonShift, type MireiState, STATE_CAPTIONS, typewriterStep } from "./motion";
+import { BUTTON_BOTTOM, buttonShift, decideTuck, dragPosition, type MireiState, STATE_CAPTIONS, TUCK_SHIFT, typewriterStep } from "./motion";
 import { settings } from "./settings";
 
 declare const NEXCORD_VERSION: string;
@@ -82,7 +83,7 @@ function SmallButton(props: { label: string; onPress: () => void; disabled?: boo
 }
 
 /** Mirei の本体（バーと、設定のプラグインのページの両方で使う） */
-export function MireiPanel(props: { channelId?: string; compact?: boolean; }) {
+export function MireiPanel(props: { channelId?: string; compact?: boolean; initialTask?: MireiTask; }) {
     const React = getReact();
     const { View, Text, TextInput, Pressable, ActivityIndicator } = getReactNative();
     const [state, setState] = React.useState<MireiState>("idle");
@@ -121,6 +122,11 @@ export function MireiPanel(props: { channelId?: string; compact?: boolean; }) {
                 setState("idle");
             });
     };
+
+    // バナーから開いたときは、押した操作をすぐ始める（Windows 版のメニューから開くときと同じ）
+    React.useEffect(() => {
+        if (props.initialTask) run(props.initialTask);
+    }, []);
 
     // 答えを 1 文字ずつ出す（Windows 版と同じ）
     React.useEffect(() => {
@@ -191,9 +197,14 @@ export function MireiPanel(props: { channelId?: string; compact?: boolean; }) {
 // ---- バー（下からせり上がるシート） ----
 
 let barOpen = false;
+let barTask: MireiTask | undefined;
+let barSession = 0;
 const barListeners = new Set<() => void>();
-export function openMireiBar() {
+/** バーを開く。task を渡すと、開いてすぐその操作を始める */
+export function openMireiBar(task?: MireiTask) {
     barOpen = true;
+    barTask = task;
+    barSession++;
     for (const l of barListeners) l();
 }
 function closeMireiBar() {
@@ -269,7 +280,8 @@ function MireiBar() {
                         <Text style={{ color: COLORS.muted, fontSize: 22, paddingHorizontal: 6 }}>×</Text>)}
                 </View>,
                 h(ScrollView, { keyboardShouldPersistTaps: "handled", contentContainerStyle: { paddingHorizontal: 12, paddingBottom: 8 } },
-                    h(MireiPanel, { channelId, compact: true })))}
+                    h(MireiPanel, { key: barSession, channelId, compact: true, initialTask: barTask }),
+                    <Text style={{ color: COLORS.muted, fontSize: 11, textAlign: "center", marginTop: 14 }}>Mirei AI for Nexcord ・ 開発元 NEX</Text>))}
             </Avoid>
         </Modal>
     );
@@ -301,15 +313,20 @@ function useKeyboardHeight() {
     return height;
 }
 
+const TUCKED_KEY = "chatButtonTucked";
+
 function MireiChatButton() {
     const React = getReact();
-    const { View, Pressable, Animated, Easing } = getReactNative();
+    const { View, Text, Animated, Easing, PanResponder } = getReactNative();
     const visible = useChatVisible() && settings.store.showChatButton;
     const keyboard = useKeyboardHeight();
     const appear = React.useRef(new Animated.Value(0)).current;
     const press = React.useRef(new Animated.Value(1)).current;
     const shift = React.useRef(new Animated.Value(0)).current;
     const float = React.useRef(new Animated.Value(0)).current;
+    const savedTucked = getSettings().plugins.MireiAI?.[TUCKED_KEY] === true;
+    const slideX = React.useRef(new Animated.Value(savedTucked ? TUCK_SHIFT : 0)).current;
+    const tucked = React.useRef(savedTucked);
     const [rendered, setRendered] = React.useState(false);
 
     // 出るときはぽよんと、消えるときはすっと
@@ -337,31 +354,179 @@ function MireiChatButton() {
         return () => loop.stop();
     }, []);
 
-    if (!rendered && !visible) return null;
     const bounce = (to: number) => Animated.spring(press, { toValue: to, speed: 40, bounciness: 10, ...useNative }).start();
+    const setTucked = (value: boolean) => {
+        Animated.spring(slideX, { toValue: value ? TUCK_SHIFT : 0, damping: 15, stiffness: 190, ...useNative }).start();
+        if (tucked.current === value) return;
+        tucked.current = value;
+        updateSettings(s => { s.plugins.MireiAI = { ...s.plugins.MireiAI, [TUCKED_KEY]: value }; });
+    };
+
+    // 右へはらうと画面の端にしまい、左へ引き出すと戻る。押すとバーを開く（しまっているときは出す）
+    const pan = React.useRef(PanResponder?.create?.({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_e: unknown, g: any) => Math.abs(g.dx) > 4,
+        onPanResponderGrant: () => {
+            bounce(0.9);
+            slideX.stopAnimation();
+        },
+        onPanResponderMove: (_e: unknown, g: any) => slideX.setValue(dragPosition(tucked.current, g.dx)),
+        onPanResponderRelease: (_e: unknown, g: any) => {
+            bounce(1);
+            const result = decideTuck(tucked.current, g.dx, g.dy, g.vx);
+            if (result === "tap") {
+                if (tucked.current) setTucked(false);
+                else openMireiBar();
+                return;
+            }
+            setTucked(result);
+        },
+        onPanResponderTerminate: () => {
+            bounce(1);
+            setTucked(tucked.current);
+        }
+    })).current;
+
+    if (!rendered && !visible) return null;
     const scale = Animated.multiply(appear, press);
+    const handleOpacity = slideX.interpolate({ inputRange: [0, TUCK_SHIFT], outputRange: [0, 1], extrapolate: "clamp" });
     return (
         <View pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
             {h(Animated.View, {
+                ...(pan?.panHandlers ?? {}),
+                accessible: true,
+                accessibilityRole: "button",
+                accessibilityLabel: "Mirei AI",
+                accessibilityHint: "右へはらうと画面の端にしまえます",
                 style: {
                     position: "absolute", right: 12, bottom: BUTTON_BOTTOM,
+                    flexDirection: "row", alignItems: "center", paddingLeft: 18,
                     opacity: appear,
-                    transform: [{ translateY: Animated.add(shift, float) }, { scale }]
+                    transform: [{ translateX: slideX }, { translateY: Animated.add(shift, float) }, { scale }]
                 }
-            }, h(Pressable, {
-                onPress: openMireiBar,
-                onPressIn: () => bounce(0.86),
-                onPressOut: () => bounce(1),
-                hitSlop: 6,
-                accessibilityRole: "button",
-                accessibilityLabel: "Mirei AI"
-            }, <View style={{
+            },
+            // しまったときに見える取っ手
+            h(Animated.View, {
+                style: {
+                    position: "absolute", left: 0, width: 16, height: 38, borderRadius: 8, alignItems: "center", justifyContent: "center",
+                    backgroundColor: COLORS.accent, opacity: handleOpacity
+                }
+            }, <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "800", marginTop: -2 }}>‹</Text>),
+            <View style={{
                 width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center",
                 backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border,
                 shadowColor: COLORS.accent, shadowOpacity: 0.45, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }
             }}>
                 <MireiAvatar state="idle" size={40} still />
-            </View>))}
+            </View>)}
+        </View>
+    );
+}
+
+// ---- チャット欄の下のバナー ----
+
+let bannerHidden = false;
+let pluginActive = false;
+const bannerListeners = new Set<() => void>();
+function emitBanner() {
+    for (const l of bannerListeners) {
+        try { l(); } catch { }
+    }
+}
+/** プラグインの開始・停止で、バナーを出したり消したりする */
+export function setMireiActive(active: boolean) {
+    pluginActive = active;
+    emitBanner();
+}
+
+function BannerChip(props: { label: string; onPress: () => void; disabled?: boolean; primary?: boolean; }) {
+    const { Pressable, Text, View } = getReactNative();
+    return h(Pressable, { onPress: props.disabled ? undefined : props.onPress, hitSlop: 4, style: { marginRight: 6 } },
+        <View style={{
+            paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999,
+            backgroundColor: props.primary ? COLORS.accent : "transparent", borderWidth: 1, borderColor: props.primary ? COLORS.accent : COLORS.border,
+            opacity: props.disabled ? 0.45 : 1
+        }}>
+            <Text style={{ color: props.primary ? "#ffffff" : COLORS.text, fontSize: 12.5, fontWeight: "600" }}>{props.label}</Text>
+        </View>);
+}
+
+/** 入力欄のすぐ下に出す Mirei のバナー（入力欄の部品の後ろに並べて描く） */
+export function MireiBanner() {
+    const React = getReact();
+    const { View, Text, ScrollView, Pressable, Animated } = getReactNative();
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0);
+    React.useEffect(() => {
+        bannerListeners.add(rerender);
+        const off = onSettingsChange(rerender);
+        return () => { bannerListeners.delete(rerender); off(); };
+    }, []);
+    const show = pluginActive && !bannerHidden && settings.store.showBanner;
+    const appear = React.useRef(Animated ? new Animated.Value(0) : null).current;
+    React.useEffect(() => {
+        if (!appear) return;
+        if (show) Animated.spring(appear, { toValue: 1, damping: 14, stiffness: 170, ...useNative }).start();
+        else appear.setValue(0);
+    }, [show]);
+    if (!show || !appear) return null;
+
+    Object.assign(COLORS, panelColors());
+    const channel = currentChannel();
+    const readable = !!channel && canReadChannel(channel.id);
+    return h(Animated.View, {
+        style: {
+            flexDirection: "row", alignItems: "center", marginHorizontal: 10, marginTop: 4, marginBottom: 4,
+            paddingLeft: 6, paddingRight: 4, height: 40, borderRadius: 14,
+            backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border,
+            opacity: appear,
+            transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }]
+        }
+    },
+    h(Pressable, { onPress: () => openMireiBar(), hitSlop: 6, style: { flexDirection: "row", alignItems: "center", marginRight: 6 } },
+        <MireiAvatar state="idle" size={34} still />,
+        <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "700", marginLeft: 2 }}>Mirei</Text>),
+    h(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, keyboardShouldPersistTaps: "handled", style: { flex: 1 }, contentContainerStyle: { alignItems: "center" } },
+        h(BannerChip, { label: "未読を要約", primary: true, disabled: !readable, onPress: () => openMireiBar({ kind: "unread" }) }),
+        h(BannerChip, { label: "3 行まとめ", disabled: !readable, onPress: () => openMireiBar({ kind: "threeLines" }) }),
+        h(BannerChip, { label: "返信の下書き", disabled: !readable, onPress: () => openMireiBar({ kind: "draft", instruction: "" }) }),
+        h(BannerChip, { label: "聞く・翻訳", onPress: () => openMireiBar() })),
+    h(Pressable, {
+        onPress: () => { bannerHidden = true; emitBanner(); },
+        hitSlop: 10,
+        accessibilityLabel: "バナーを隠す（Discord を再起動すると戻ります）"
+    }, <Text style={{ color: COLORS.muted, fontSize: 16, paddingHorizontal: 6 }}>×</Text>));
+}
+
+// ---- Mirei AI について ----
+
+const ABOUT_ROWS: [string, string, string?][] = [
+    ["システム名称", "Mirei AI for Nexcord"],
+    ["開発者", "ゆづき 𝒀𝒖𝒛𝒖"],
+    ["Discord", "@yuzuki06.jp"],
+    ["GitHub", "@yua06nex-ofc", "https://github.com/yua06nex-ofc"],
+    ["運営", "Nexus Inc."],
+    ["開発元", "NEX"]
+];
+
+/** 設定のプラグインのページに出す、Mirei AI の紹介 */
+export function MireiAbout() {
+    const { View, Text, Image, Pressable, Linking } = getReactNative();
+    return (
+        <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
+            <View style={{ alignItems: "center", paddingVertical: 14, borderRadius: 16, backgroundColor: "#f4f7ff", marginBottom: 10 }}>
+                {Image ? h(Image, { source: { uri: assetUri("logo.png") }, style: { width: 240, height: 74 }, resizeMode: "contain", accessibilityLabel: "Mirei AI for Nexcord" }) : null}
+            </View>
+            <Text style={{ color: COLORS.muted, fontSize: 13, marginBottom: 8 }}>
+                Nexcord に組み込まれた AI アシスタントです。API キーはこの iPhone の中にだけ保存し、Discord のメッセージは、使ったときにだけ自分で選んだ AI サービスへ送ります。
+            </Text>
+            {ABOUT_ROWS.map(([label, value, url], i) => h(Pressable, {
+                key: label,
+                disabled: !url,
+                onPress: url ? () => Linking?.openURL?.(url) : undefined,
+                style: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: COLORS.border }
+            },
+            <Text style={{ color: COLORS.muted, fontSize: 14 }}>{label}</Text>,
+            <Text style={{ color: url ? COLORS.accent : COLORS.text, fontSize: 14 }}>{value}</Text>))}
         </View>
     );
 }

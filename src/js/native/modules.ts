@@ -68,6 +68,19 @@ export function showNativeAlert(title: string, message: string, buttons: string[
 }
 
 /** クリップボードにコピーする。使えたモジュール名を返す */
+/** クリップボードの文字を読む（読めなければ null） */
+export async function readClipboard(): Promise<string | null> {
+    const found = getFirstNativeModule("RNCClipboard", "NativeClipboardModule", "Clipboard", "ClipboardManager");
+    const getString = found?.module.getString;
+    if (typeof getString !== "function") return null;
+    try {
+        const value = await getString.call(found!.module);
+        return typeof value === "string" ? value : null;
+    } catch {
+        return null;
+    }
+}
+
 export function copyToClipboard(text: string): string | null {
     const found = getFirstNativeModule("RNCClipboard", "NativeClipboardModule", "Clipboard", "ClipboardManager");
     const setString = found?.module.setString;

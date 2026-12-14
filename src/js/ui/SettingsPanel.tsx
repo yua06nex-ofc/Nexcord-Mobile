@@ -18,6 +18,7 @@ import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
 import { panelColors } from "../theme";
 import { COLORS } from "./panelColors";
+import { buildShelves } from "./storeShelves";
 
 declare const NEXCORD_VERSION: string;
 
@@ -153,6 +154,54 @@ function LogView() {
     );
 }
 
+const STORE_PAGE = "__store";
+
+/** Nexcord ストア（Windows 版のストアのタブと同じ棚の並び） */
+function StorePage(props: { onBack: () => void; onOpen: (name: string) => void; }) {
+    const React = getReact();
+    const { View, Text, Pressable, TextInput } = getReactNative();
+    const [query, setQuery] = React.useState("");
+    const shelves = buildShelves(plugins, query);
+    const ready = plugins.length;
+    const total = new Set([...shelves.flatMap(s => s.items.map(i => i.name))]).size;
+    return (
+        <View>
+            <Pressable onPress={props.onBack} hitSlop={12}>
+                <Text style={{ color: COLORS.accent, fontSize: 16, marginBottom: 12, marginLeft: 4 }}>‹ 戻る</Text>
+            </Pressable>
+            <Text style={{ color: COLORS.text, fontSize: 26, fontWeight: "800", marginLeft: 4 }}>Nexcord ストア</Text>
+            <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 6, marginLeft: 4 }}>Nexcord チームがコードを確認したプラグインから、使いやすいものをジャンル別に集めました。スイッチひとつで追加できます。</Text>
+            <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 6, marginBottom: 12, marginLeft: 4 }}>iOS 版で使えるもの {ready} 個。「準備中」は Windows 版から順に移植しています。</Text>
+            {TextInput ? <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="ストアを検索"
+                placeholderTextColor={COLORS.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={{ color: COLORS.text, fontSize: 15, marginBottom: 16, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card }}
+            /> : null}
+            {shelves.length ? shelves.map(shelf => h(Section, { key: shelf.id, title: shelf.title },
+                <Text style={{ color: COLORS.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 10 }}>{shelf.note}</Text>,
+                ...shelf.items.map((item, i) => {
+                    const last = i === shelf.items.length - 1;
+                    if (item.kind === "plugin") return h(PluginRow, { key: item.name, plugin: item.plugin, last, onOpen: () => props.onOpen(item.name) });
+                    return (
+                        <View key={item.name} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: COLORS.border, opacity: item.kind === "soon" ? 0.55 : 1 }}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: "600" }}>{item.name}</Text>
+                                <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>{item.kind === "builtIn" ? item.detail : "iOS 版は準備中です"}</Text>
+                            </View>
+                            {item.kind === "builtIn" ? <Text style={{ color: COLORS.accent, fontSize: 13 }}>組み込み</Text> : <Text style={{ color: COLORS.muted, fontSize: 13 }}>準備中</Text>}
+                        </View>
+                    );
+                })
+            )) : <Text style={{ color: COLORS.muted, marginLeft: 4 }}>「{query}」に合うものはありません（全部で {total} 個）</Text>}
+            <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 4, marginLeft: 4 }}>ストアに並ぶのは Nexcord に同梱され、コードが確認されたプラグインだけです。外部から読み込んだコードを実行することはありません。</Text>
+        </View>
+    );
+}
+
 /**
  * embedded：Discord の設定の中に入れて出す（閉じるボタンは Discord の戻るボタンに任せる）。
  * そうでなければ全画面のパネル（復旧メニューから開くとき）。
@@ -166,6 +215,9 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
     const [notice, setNotice] = React.useState("");
     const [page, setPage] = React.useState<string | null>(null);
     const openedPlugin = page ? plugins.find(p => p.name === page) : undefined;
+    const storeOpen = page === STORE_PAGE;
+    // ストアから開いたプラグインのページは、戻るとストアに戻る
+    const [fromStore, setFromStore] = React.useState(false);
 
     const native = (globalThis as { __NEXCORD_NATIVE__?: Record<string, unknown>; }).__NEXCORD_NATIVE__;
     const registry = getRegistry();
@@ -199,14 +251,19 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                 {props.embedded ? header : null}
                 {notice ? <Text style={{ color: COLORS.accent, marginBottom: 12, marginLeft: 4 }}>{notice}</Text> : null}
 
-                {openedPlugin ? <PluginPage plugin={openedPlugin} onBack={() => setPage(null)} /> : null}
-                {openedPlugin ? null : <View>
+                {openedPlugin ? <PluginPage plugin={openedPlugin} onBack={() => setPage(fromStore ? STORE_PAGE : null)} /> : null}
+                {storeOpen ? <StorePage onBack={() => { setFromStore(false); setPage(null); }} onOpen={name => { setFromStore(true); setPage(name); }} /> : null}
+                {openedPlugin || storeOpen ? null : <View>
 
                 {plugins.some(p => p.Page && isEnabled(p)) ? (
                     <Section title="すぐ使う">
                         {plugins.filter(p => p.Page && isEnabled(p)).map((p, i, list) => h(Row, { key: p.name, label: p.name === "MireiAI" ? "Mirei AI を開く" : `${p.name} を開く`, onPress: () => setPage(p.name), last: i === list.length - 1 }))}
                     </Section>
                 ) : null}
+
+                <Section title="">
+                    <Row label="Nexcord ストア" detail="ジャンル別に並んだプラグインを、スイッチひとつで追加できます。" onPress={() => { setFromStore(false); setPage(STORE_PAGE); }} last />
+                </Section>
 
                 <ThemeSection c={COLORS} Section={Section} onNotice={setNotice} />
 

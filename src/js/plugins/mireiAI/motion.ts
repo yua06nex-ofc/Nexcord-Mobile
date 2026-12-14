@@ -29,3 +29,24 @@ export const STATE_CAPTIONS: Record<MireiState, string> = {
     thinking: "考えています…",
     replying: "返信を書いています。"
 };
+
+/** ボタンを画面の右端へしまったときに、右へずらす量（左の取っ手と雲の端だけが見える） */
+export const TUCK_SHIFT = 44;
+
+/**
+ * ボタンから指を離したときにどうするか。
+ * "tap"：ほとんど動かしていない（押した）。true：端へしまう。false：出す。
+ * 速くはらった向きを先に見て、ゆっくりなら半分より右にあるかで決める。
+ */
+export function decideTuck(wasTucked: boolean, dx: number, dy: number, vx: number): "tap" | boolean {
+    if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return "tap";
+    if (vx > 0.35) return true;
+    if (vx < -0.35) return false;
+    const position = (wasTucked ? TUCK_SHIFT : 0) + dx;
+    return position > TUCK_SHIFT / 2;
+}
+
+/** 指に合わせて動かすときの位置（行きすぎないように止める） */
+export function dragPosition(wasTucked: boolean, dx: number) {
+    return Math.min(TUCK_SHIFT + 8, Math.max(-12, (wasTucked ? TUCK_SHIFT : 0) + dx));
+}

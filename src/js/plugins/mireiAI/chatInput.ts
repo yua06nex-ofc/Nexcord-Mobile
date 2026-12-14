@@ -7,12 +7,29 @@
 // Discord の入力欄（ChatInput）が画面に出ているかを知る。
 // 入力欄の部品を包み、描かれている間だけ数を 1 増やす（画面から外れたら戻す）。
 // Mirei AI のボタンは、この数が 1 以上のときだけ出す。部品が見つからない版では、チャンネルを開いている間に出す。
+// 入力欄のすぐ下には、Mirei のバナーの枠も並べる。
 // 包むのは、部品が初期化されるとき（まだ一度も描かれていないとき）だけ。描かれたあとに包むと、
 // React のフックの数が途中で変わって入力欄が壊れるため。同じ理由で、一度包んだら外さない。
 
 import { after } from "../../api/patcher";
 import { nameOf, onModuleInitialized, tracked } from "../../metro";
-import { getReact } from "../../ui/react";
+import { getBoundary } from "../../ui/overlay";
+import { Fragment, getReact, h } from "../../ui/react";
+
+/** 入力欄の下に並べる部品（Mirei のバナー）。ui.tsx から登録する（読み込みが輪にならないように） */
+let Banner: (() => unknown) | undefined;
+export function setChatBanner(component: (() => unknown) | undefined) {
+    Banner = component;
+    emit();
+}
+
+/** 入力欄の後ろに必ず置く枠。中身がなければ何も描かない（入力欄の形を変えないように、枠はいつも置く） */
+function BannerSlot() {
+    const React = getReact();
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0);
+    React.useEffect(() => onChatInputChange(rerender), []);
+    return Banner ? h(getBoundary(), null, h(Banner, null)) : null;
+}
 
 const CHAT_INPUT_PATH = /(^|\/)chat_input\/native\/ChatInput\.tsx$/;
 const PROBE_PATH = /chat_input/i;
@@ -62,7 +79,16 @@ function wrap(exports: any, label: string) {
     // クラスの部品は包まない（new で呼ばれるので）
     if (fn.prototype?.isReactComponent) return;
     try {
-        after(target[0], target[1], () => { useMountCount(); });
+        after(target[0], target[1], (_args, result) => {
+            useMountCount();
+            // 入力欄のすぐ下にバナーの枠を並べる（入力欄そのものには手を入れない）
+            if (result == null) return undefined;
+            try {
+                return h(Fragment, null, result, h(BannerSlot, null));
+            } catch {
+                return undefined;
+            }
+        });
         chatInputState.wrapped.push(label);
     } catch { }
 }

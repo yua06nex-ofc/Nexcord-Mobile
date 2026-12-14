@@ -35,10 +35,10 @@ export function h(type: unknown, props: unknown, ...children: unknown[]) {
 /** React の Fragment は Symbol.for("react.fragment") */
 export const Fragment = Symbol.for("react.fragment");
 
-const RN_PARTS = ["View", "Text", "ScrollView", "Switch", "Pressable", "Modal", "StyleSheet", "Linking", "TextInput", "Image", "ActivityIndicator", "Animated", "Easing", "Keyboard", "KeyboardAvoidingView", "Dimensions"] as const;
+const RN_PARTS = ["View", "Text", "ScrollView", "Switch", "Pressable", "Modal", "StyleSheet", "Linking", "TextInput", "Image", "ActivityIndicator", "Animated", "Easing", "Keyboard", "KeyboardAvoidingView", "Dimensions", "PanResponder"] as const;
 type RNPart = typeof RN_PARTS[number];
 /** なくても Nexcord の画面は出せる部品 */
-const OPTIONAL_PARTS: readonly RNPart[] = ["Linking", "TextInput", "Image", "ActivityIndicator", "Animated", "Easing", "Keyboard", "KeyboardAvoidingView", "Dimensions"];
+const OPTIONAL_PARTS: readonly RNPart[] = ["Linking", "TextInput", "Image", "ActivityIndicator", "Animated", "Easing", "Keyboard", "KeyboardAvoidingView", "Dimensions", "PanResponder"];
 export type ReactNativeLike = Record<RNPart, any>;
 
 let rn: ReactNativeLike | undefined;
