@@ -24,6 +24,7 @@ function chatInputReport() {
         : "入力欄の部品が見つからないので、チャンネルを開いている間に出す";
 }
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
+import { tweakSupports } from "./native/commands";
 
 declare const NEXCORD_VERSION: string;
 
@@ -53,6 +54,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     const add = (label: string, value: unknown) => lines.push(`${label}: ${String(value)}`);
 
     add("Nexcord", `${NEXCORD_VERSION} / tweak ${native?.tweakVersion ?? "なし"} / ${native?.loadPath ?? "-"} / ${native?.bundleSource ?? "-"}`);
+    add("tweak の機能", (["reload", "menu", "pickImage", "shareFile", "deleteBackground"] as const).map(c => `${c}${tweakSupports(c) ? "○" : "×"}`).join(" "));
     add("Bridgeless", String(g.RN$Bridgeless));
     add("Hermes", safe(() => g.HermesInternal?.getRuntimeProperties?.()["OSS Release Version"] ?? "?", "?"));
 

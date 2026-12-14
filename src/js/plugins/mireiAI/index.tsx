@@ -14,9 +14,9 @@ import { definePlugin } from "../../api/plugins";
 import { addOverlayLayer } from "../../ui/overlay";
 import { Fragment, h } from "../../ui/react";
 import { currentChannel } from "./api";
-import { setChatBanner, watchChatInput } from "./chatInput";
+import { watchChatInput } from "./chatInput";
 import { settings } from "./settings";
-import { MireiAbout, MireiBanner, MireiLayer, MireiPanel, setMireiActive } from "./ui";
+import { MireiAbout, MireiLayer, MireiPanel, setMireiActive } from "./ui";
 
 let removeLayer: (() => void) | undefined;
 
@@ -28,12 +28,12 @@ function MireiPage() {
 export default definePlugin({
     name: "MireiAI",
     description: "Mirei AI for Nexcord。未読の要約・3 行まとめ・返信の下書き・翻訳・解説を、自分で用意した AI サービスの無料枠で行います",
-    note: "チャット欄のボタンは入力欄の上に浮かぶ雲のボタンで、右へはらうと画面の端にしまえます。入力欄の下にはバナーが出ます。メッセージのメニュー・/mirei コマンド・画像の読み取りはまだありません。API キーはこの iPhone の中にだけ保存します",
+    note: "チャット欄のボタンは入力欄の上に浮かぶ雲のボタンで、右へはらうと画面の端にしまえます。入力欄の下にはバナーが出ます。iPhone の写真やチャットの画像を付けて質問でき、かんたんなファイル（テキスト・CSV・JSON・プログラムなど）も作れます（写真と保存には NexcordTweak 0.0.15 以上が必要）。画像を作ることはできません。メッセージのメニューと /mirei コマンドはまだありません。API キーはこの iPhone の中にだけ保存します",
     settings,
     Page: MireiPage,
     start() {
         watchChatInput();
-        setChatBanner(MireiBanner);
+        // バナーは入力欄の中ではなく、画面の上の層（MireiLayer）で入力欄のすぐ上に出す
         setMireiActive(true);
         removeLayer = addOverlayLayer("MireiAI", MireiLayer);
     },

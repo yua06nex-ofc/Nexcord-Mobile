@@ -13,6 +13,7 @@ import { onSettingsChange } from "../api/settings";
 import { solidPalette, themeSettings } from "../theme";
 import { mix } from "../theme/colors";
 import { imageActive } from "../theme/extras";
+import { imageUri } from "../native/media";
 import { getReact, getReactNative, h } from "./react";
 
 const RESIZE: Record<string, string> = { cover: "cover", contain: "contain", tile: "repeat", center: "center" };
@@ -24,7 +25,7 @@ export function ThemeBackground() {
     React.useEffect(() => onSettingsChange(rerender), []);
     const theme = themeSettings();
     const fade = React.useRef(Animated ? new Animated.Value(0) : null).current;
-    const uri = imageActive(theme) ? theme.activeImage : "";
+    const uri = imageActive(theme) ? imageUri(theme.activeImage) : "";
     // 画像が替わったら、ふわっと出す
     React.useEffect(() => {
         if (!fade || !uri) return;

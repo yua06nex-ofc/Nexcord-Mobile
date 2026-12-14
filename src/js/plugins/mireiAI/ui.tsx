@@ -9,12 +9,15 @@
  */
 
 import { getSettings, onSettingsChange, updateSettings } from "../../api/settings";
+import { canPickImage, canShareFile, pickImageForAI, shareFile } from "../../native/media";
 import { copyToClipboard } from "../../native/modules";
 import { panelColors } from "../../theme";
 import { COLORS } from "../../ui/panelColors";
 import { Fragment, getReact, getReactNative, h } from "../../ui/react";
 import { canReadChannel, currentChannel, type MireiAnswer, type MireiTask, runMirei } from "./api";
 import { chatInputState, onChatInputChange } from "./chatInput";
+import { extractFiles, fileBase64, fileSize, type MireiFile } from "./files";
+import { type ChannelImage, channelImages, fetchImage, jpegDataUrl, type MireiImage } from "./images";
 import { BUTTON_BOTTOM, buttonShift, decideTuck, dragPosition, type MireiState, STATE_CAPTIONS, TUCK_SHIFT, typewriterStep } from "./motion";
 import { settings } from "./settings";
 
@@ -46,18 +49,30 @@ const useNative = { useNativeDriver: true };
 /** 動く Mirei。状態が変わると、ふわっと入れ替わる */
 export function MireiAvatar(props: { state: MireiState; size: number; still?: boolean; }) {
     const React = getReact();
-    const { Image, Animated } = getReactNative();
-    const fade = React.useRef(Animated ? new Animated.Value(1) : null).current;
-    const uri = props.still ? stillUri() : stateUri(props.state);
+    const { Image, Animated, Easing } = getReactNative();
+    // iOS の Discord では動く WebP が動かないので、静かな絵を React Native の動きで動かす
+    const t = React.useRef(Animated ? new Animated.Value(0) : null).current;
     React.useEffect(() => {
-        if (!fade || props.still) return;
-        fade.setValue(0.35);
-        Animated.timing(fade, { toValue: 1, duration: 260, ...useNative }).start();
-    }, [uri]);
+        if (!t || props.still) return;
+        t.setValue(0);
+        const duration = props.state === "thinking" ? 700 : props.state === "replying" ? 420 : 1800;
+        const ease = Easing?.inOut?.(Easing.sin);
+        const loop = Animated.loop(Animated.sequence([
+            Animated.timing(t, { toValue: 1, duration, easing: ease, ...useNative }),
+            Animated.timing(t, { toValue: 0, duration, easing: ease, ...useNative })
+        ]));
+        loop.start();
+        return () => loop.stop();
+    }, [props.state, props.still]);
     if (!Image) return null;
     const style = { width: props.size, height: Math.round(props.size * RATIO) };
-    const image = h(Image, { key: uri, source: { uri }, style, resizeMode: "contain", accessibilityLabel: "Mirei" });
-    return fade ? h(Animated.View, { style: { opacity: fade } }, image) : image;
+    const image = h(Image, { source: { uri: stillUri() }, style, resizeMode: "contain", accessibilityLabel: "Mirei" });
+    if (!t || props.still) return image;
+    const lift = props.size * (props.state === "replying" ? 0.06 : 0.035);
+    const transform: any[] = [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -lift] }) }];
+    if (props.state === "thinking") transform.push({ rotate: t.interpolate({ inputRange: [0, 1], outputRange: ["-5deg", "5deg"] }) });
+    else transform.push({ scale: t.interpolate({ inputRange: [0, 1], outputRange: [1, props.state === "replying" ? 1.05 : 1.02] }) });
+    return h(Animated.View, { style: { transform } }, image);
 }
 
 function SmallButton(props: { label: string; onPress: () => void; disabled?: boolean; primary?: boolean; }) {
@@ -66,10 +81,10 @@ function SmallButton(props: { label: string; onPress: () => void; disabled?: boo
     const scale = React.useRef(Animated ? new Animated.Value(1) : null).current;
     const press = (to: number) => scale && Animated.spring(scale, { toValue: to, speed: 40, bounciness: 8, ...useNative }).start();
     const inner = (
-        <Text style={{ color: props.primary ? "#ffffff" : COLORS.text, fontSize: 14, fontWeight: "600" }}>{props.label}</Text>
+        <Text style={{ color: props.primary ? "#ffffff" : COLORS.text, fontSize: 13, fontWeight: "600" }}>{props.label}</Text>
     );
     const box = {
-        paddingVertical: 9, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", justifyContent: "center",
+        paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center",
         backgroundColor: props.primary ? COLORS.accent : COLORS.card,
         borderWidth: 1, borderColor: props.primary ? COLORS.accent : COLORS.border,
         opacity: props.disabled ? 0.45 : 1
@@ -85,8 +100,13 @@ function SmallButton(props: { label: string; onPress: () => void; disabled?: boo
 /** Mirei の本体（バーと、設定のプラグインのページの両方で使う） */
 export function MireiPanel(props: { channelId?: string; compact?: boolean; initialTask?: MireiTask; }) {
     const React = getReact();
-    const { View, Text, TextInput, Pressable, ActivityIndicator } = getReactNative();
+    const { View, Text, TextInput, Pressable, ActivityIndicator, Image, ScrollView } = getReactNative();
     const [state, setState] = React.useState<MireiState>("idle");
+    const [image, setImage] = React.useState<MireiImage | null>(null);
+    const [loadingImage, setLoadingImage] = React.useState(false);
+    const [gallery, setGallery] = React.useState<ChannelImage[] | null>(null);
+    const [files, setFiles] = React.useState<MireiFile[]>([]);
+    const [fileNote, setFileNote] = React.useState<string | null>(null);
     const [input, setInput] = React.useState("");
     const [answer, setAnswer] = React.useState<MireiAnswer | null>(null);
     const [shown, setShown] = React.useState(0);
@@ -109,11 +129,16 @@ export function MireiPanel(props: { channelId?: string; compact?: boolean; initi
         setError(null);
         setAnswer(null);
         setCopied(false);
+        setFiles([]);
+        setFileNote(null);
         runMirei(task, channelId)
             .then(result => {
                 if (!alive.current) return;
+                // ファイルは取り出して、下にカードで出す
+                const parsed = extractFiles(result.text);
                 setShown(0);
-                setAnswer(result);
+                setFiles(parsed.files);
+                setAnswer({ ...result, text: parsed.text || "ファイルを作りました。" });
                 setState("replying");
             })
             .catch((err: unknown) => {
@@ -121,6 +146,47 @@ export function MireiPanel(props: { channelId?: string; compact?: boolean; initi
                 setError(err instanceof Error ? err.message : String(err));
                 setState("idle");
             });
+    };
+
+    // 画像を付ける：iPhone の写真から
+    const pickPhoto = async () => {
+        if (loadingImage) return;
+        setLoadingImage(true);
+        setGallery(null);
+        try {
+            const result = await pickImageForAI();
+            if (!alive.current) return;
+            if ("base64" in result) setImage({ dataUrl: jpegDataUrl(result.base64), label: "写真" });
+            else if (result.error !== "cancelled") setError(result.error === "unsupported" ? "写真を選ぶには、新しい IPA（NexcordTweak 0.0.15 以上）が必要です。" : `写真を読めませんでした（${result.error || "不明なエラー"}）`);
+        } finally {
+            if (alive.current) setLoadingImage(false);
+        }
+    };
+    // 画像を付ける：いまのチャンネルに貼られた画像から
+    const attachChannelImage = async (item: ChannelImage) => {
+        setGallery(null);
+        setLoadingImage(true);
+        try {
+            const dataUrl = await fetchImage(item.url);
+            if (alive.current) setImage({ dataUrl, label: `${item.author} の画像` });
+        } catch (err) {
+            if (alive.current) setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            if (alive.current) setLoadingImage(false);
+        }
+    };
+    const toggleGallery = () => {
+        if (gallery) return setGallery(null);
+        const list = channelId && readable ? channelImages(channelId) : [];
+        if (!list.length) return setError("このチャンネルの最近のメッセージに、画像が見つかりませんでした。");
+        setError(null);
+        setGallery(list);
+    };
+    const share = async (file: MireiFile) => {
+        const result = await shareFile(file.name, fileBase64(file));
+        if (!alive.current) return;
+        if (result.ok) setFileNote(`${file.name} を保存・共有しました。`);
+        else if (!result.cancelled) setFileNote(result.error === "unsupported" ? "保存するには、新しい IPA（NexcordTweak 0.0.15 以上）が必要です。中身はコピーできます。" : `保存できませんでした（${result.error || "不明なエラー"}）`);
     };
 
     // バナーから開いたときは、押した操作をすぐ始める（Windows 版のメニューから開くときと同じ）
@@ -141,22 +207,23 @@ export function MireiPanel(props: { channelId?: string; compact?: boolean; initi
 
     return (
         <View style={{ paddingHorizontal: 4 }}>
-            <View style={{ alignItems: "center", paddingTop: props.compact ? 0 : 6, paddingBottom: 6 }}>
-                <View style={{ position: "absolute", top: props.compact ? 4 : 14, width: 190, height: 120, borderRadius: 95, backgroundColor: COLORS.accent, opacity: 0.12 }} />
-                <MireiAvatar state={state} size={props.compact ? 150 : 176} />
-                <View style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}>
-                    {busy && ActivityIndicator ? <ActivityIndicator color={COLORS.accent} size="small" style={{ marginRight: 6 }} /> : null}
-                    <Text style={{ color: error ? COLORS.danger : COLORS.text, fontSize: 15 }}>{error ? "うまくいきませんでした。" : STATE_CAPTIONS[state]}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 4, paddingHorizontal: 6 }}>
+                <MireiAvatar state={state} size={72} />
+                <View style={{ flex: 1, marginLeft: 10, padding: 10, borderRadius: 14, borderTopLeftRadius: 4, backgroundColor: COLORS.card }}>
+                    <View style={{ flexDirection: "row", alignItems: "center" }}>
+                        {busy && ActivityIndicator ? <ActivityIndicator color={COLORS.accent} size="small" style={{ marginRight: 6 }} /> : null}
+                        <Text style={{ color: error ? COLORS.danger : COLORS.text, fontSize: 14 }}>{error ? "うまくいきませんでした。" : STATE_CAPTIONS[state]}</Text>
+                    </View>
                 </View>
             </View>
 
             {channelId && !readable ? <Text style={{ color: COLORS.muted, fontSize: 13, textAlign: "center", marginBottom: 4 }}>DM は初期設定では読みません。Mirei AI の設定で「DM とグループ DM も読む」をオンにすると使えます。</Text> : null}
             {!channelId ? <Text style={{ color: COLORS.muted, fontSize: 13, textAlign: "center", marginBottom: 4 }}>チャンネルを開くと、要約と下書きが使えます。</Text> : null}
 
-            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center" }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
                 <SmallButton label="未読を要約" primary disabled={busy || !readable} onPress={() => run({ kind: "unread" })} />
-                <SmallButton label="3 行でまとめる" disabled={busy || !readable} onPress={() => run({ kind: "threeLines" })} />
-                <SmallButton label="返信の下書き" disabled={busy || !readable} onPress={() => run({ kind: "draft", instruction: text })} />
+                <SmallButton label="3 行まとめ" disabled={busy || !readable} onPress={() => run({ kind: "threeLines" })} />
+                <SmallButton label="下書き" disabled={busy || !readable} onPress={() => run({ kind: "draft", instruction: text })} />
             </View>
 
             <View style={{ flexDirection: "row", alignItems: "flex-end", marginTop: 8, marginHorizontal: 4 }}>
@@ -164,16 +231,39 @@ export function MireiPanel(props: { channelId?: string; compact?: boolean; initi
                     value={input}
                     onChangeText={setInput}
                     multiline
-                    placeholder="Mirei に聞く・訳したい文・返信の希望"
+                    placeholder="Mirei に聞く・訳したい文"
                     placeholderTextColor={COLORS.muted}
                     style={{ flex: 1, color: COLORS.text, fontSize: 15, minHeight: 42, maxHeight: 110, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card }}
                 /> : null}
-                <SmallButton label="聞く" primary disabled={busy || !text} onPress={() => run({ kind: "ask", question: text })} />
+                <SmallButton label="聞く" primary disabled={busy || loadingImage || (!text && !image)} onPress={() => run({ kind: "ask", question: text, image: image ?? undefined })} />
             </View>
-            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+
+            {/* 画像を付ける */}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: 2 }}>
                 <SmallButton label="翻訳" disabled={busy || !text} onPress={() => run({ kind: "translate", text })} />
                 <SmallButton label="解説" disabled={busy || !text} onPress={() => run({ kind: "explain", text })} />
+                {canPickImage() ? <SmallButton label="写真" disabled={busy || loadingImage} onPress={pickPhoto} /> : null}
+                {readable ? <SmallButton label={gallery ? "閉じる" : "チャットの画像"} disabled={busy || loadingImage} onPress={toggleGallery} /> : null}
+                {loadingImage && ActivityIndicator ? <ActivityIndicator color={COLORS.accent} size="small" style={{ marginLeft: 6 }} /> : null}
             </View>
+            {gallery && ScrollView ? h(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, style: { marginTop: 4, marginHorizontal: 4 } },
+                gallery.map((item, i) => h(Pressable, { key: item.url + i, onPress: () => attachChannelImage(item), style: { marginRight: 8 } },
+                    <View style={{ width: 84, height: 84, borderRadius: 12, overflow: "hidden", borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card }}>
+                        {Image ? h(Image, { source: { uri: item.url }, style: { width: "100%", height: "100%" }, resizeMode: "cover" }) : null}
+                        <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 4, paddingVertical: 2, backgroundColor: "rgba(0,0,0,0.55)" }}>
+                            <Text numberOfLines={1} style={{ color: "#ffffff", fontSize: 10 }}>{item.author}</Text>
+                        </View>
+                    </View>))) : null}
+            {image ? (
+                <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6, marginHorizontal: 4, padding: 8, borderRadius: 12, borderWidth: 1, borderColor: COLORS.accent, backgroundColor: COLORS.card }}>
+                    {Image ? h(Image, { source: { uri: image.dataUrl }, style: { width: 48, height: 48, borderRadius: 8, marginRight: 10 }, resizeMode: "cover" }) : null}
+                    <View style={{ flex: 1 }}>
+                        <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: "600" }}>{image.label}を付けました</Text>
+                        <Text style={{ color: COLORS.muted, fontSize: 12 }}>「聞く」で画像について質問できます（空のままなら説明します）</Text>
+                    </View>
+                    {h(Pressable, { onPress: () => setImage(null), hitSlop: 10 }, <Text style={{ color: COLORS.muted, fontSize: 18, marginLeft: 8 }}>×</Text>)}
+                </View>
+            ) : null}
 
             {error ? (
                 <View style={{ marginTop: 10, marginHorizontal: 4, padding: 12, borderRadius: 12, borderLeftWidth: 3, borderLeftColor: COLORS.danger, backgroundColor: COLORS.card }}>
@@ -190,6 +280,22 @@ export function MireiPanel(props: { channelId?: string; compact?: boolean; initi
                     </View>
                 </View>
             ) : null}
+            {answer && files.length && shown >= answer.text.length ? files.map(file => h(View, {
+                key: file.name,
+                style: { flexDirection: "row", alignItems: "center", marginTop: 8, marginHorizontal: 4, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card }
+            },
+                <View style={{ width: 38, height: 46, borderRadius: 8, marginRight: 12, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.accent }}>
+                    <Text style={{ color: "#ffffff", fontSize: 11, fontWeight: "800" }}>{(file.name.split(".").pop() ?? "").slice(0, 4).toUpperCase()}</Text>
+                </View>,
+                <View style={{ flex: 1 }}>
+                    <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 15, fontWeight: "600" }}>{file.name}</Text>
+                    <Text style={{ color: COLORS.muted, fontSize: 12 }}>{fileSize(file)}</Text>
+                </View>,
+                canShareFile() ? h(Pressable, { onPress: () => share(file), hitSlop: 8 }, <Text style={{ color: COLORS.accent, fontSize: 14, fontWeight: "700", marginLeft: 10 }}>保存・共有</Text>) : null,
+                h(Pressable, { onPress: () => setFileNote(copyToClipboard(file.content) !== null ? `${file.name} の中身をコピーしました。` : "コピーできませんでした。"), hitSlop: 8 },
+                    <Text style={{ color: COLORS.accent, fontSize: 14, marginLeft: 12 }}>コピー</Text>)
+            )) : null}
+            {fileNote ? <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 6, marginHorizontal: 6 }}>{fileNote}</Text> : null}
         </View>
     );
 }
@@ -461,7 +567,9 @@ export function MireiBanner() {
         const off = onSettingsChange(rerender);
         return () => { bannerListeners.delete(rerender); off(); };
     }, []);
-    const show = pluginActive && !bannerHidden && settings.store.showBanner;
+    const chatVisible = useChatVisible();
+    const keyboard = useKeyboardHeight();
+    const show = pluginActive && !bannerHidden && settings.store.showBanner && chatVisible && keyboard.value === 0;
     const appear = React.useRef(Animated ? new Animated.Value(0) : null).current;
     React.useEffect(() => {
         if (!appear) return;
@@ -475,21 +583,22 @@ export function MireiBanner() {
     const readable = !!channel && canReadChannel(channel.id);
     return h(Animated.View, {
         style: {
-            flexDirection: "row", alignItems: "center", marginHorizontal: 10, marginTop: 4, marginBottom: 4,
-            paddingLeft: 6, paddingRight: 4, height: 40, borderRadius: 14,
+            position: "absolute", left: 12, right: 12, bottom: BUTTON_BOTTOM - 6,
+            flexDirection: "row", alignItems: "center",
+            paddingLeft: 4, paddingRight: 2, height: 36, borderRadius: 18,
+            shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 },
             backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border,
             opacity: appear,
             transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }]
         }
     },
     h(Pressable, { onPress: () => openMireiBar(), hitSlop: 6, style: { flexDirection: "row", alignItems: "center", marginRight: 6 } },
-        <MireiAvatar state="idle" size={34} still />,
-        <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "700", marginLeft: 2 }}>Mirei</Text>),
+        <MireiAvatar state="idle" size={30} still />),
     h(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, keyboardShouldPersistTaps: "handled", style: { flex: 1 }, contentContainerStyle: { alignItems: "center" } },
-        h(BannerChip, { label: "未読を要約", primary: true, disabled: !readable, onPress: () => openMireiBar({ kind: "unread" }) }),
-        h(BannerChip, { label: "3 行まとめ", disabled: !readable, onPress: () => openMireiBar({ kind: "threeLines" }) }),
-        h(BannerChip, { label: "返信の下書き", disabled: !readable, onPress: () => openMireiBar({ kind: "draft", instruction: "" }) }),
-        h(BannerChip, { label: "聞く・翻訳", onPress: () => openMireiBar() })),
+        h(BannerChip, { label: "要約", primary: true, disabled: !readable, onPress: () => openMireiBar({ kind: "unread" }) }),
+        h(BannerChip, { label: "3 行", disabled: !readable, onPress: () => openMireiBar({ kind: "threeLines" }) }),
+        h(BannerChip, { label: "下書き", disabled: !readable, onPress: () => openMireiBar({ kind: "draft", instruction: "" }) }),
+        h(BannerChip, { label: "聞く", onPress: () => openMireiBar() })),
     h(Pressable, {
         onPress: () => { bannerHidden = true; emitBanner(); },
         hitSlop: 10,
@@ -536,5 +645,17 @@ export function MireiLayer() {
     const { Animated } = getReactNative();
     if (!Animated) return null;
     Object.assign(COLORS, panelColors());
-    return h(Fragment, null, h(MireiChatButton, null), h(MireiBar, null));
+    // バナーを出しているときは、雲のボタンは出さない（どちらも Mirei を開くので、1 つにする）
+    return h(Fragment, null, h(MireiBannerOrButton, null), h(MireiBar, null));
+}
+
+function MireiBannerOrButton() {
+    const React = getReact();
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0);
+    React.useEffect(() => {
+        bannerListeners.add(rerender);
+        const off = onSettingsChange(rerender);
+        return () => { bannerListeners.delete(rerender); off(); };
+    }, []);
+    return pluginActive && !bannerHidden && settings.store.showBanner ? h(MireiBanner, null) : h(MireiChatButton, null);
 }

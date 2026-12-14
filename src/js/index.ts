@@ -19,6 +19,7 @@ import { t } from "./i18n";
 import { log, recentLogs } from "./logger";
 import * as metro from "./metro";
 import { registerBridge } from "./native/bridge";
+import { handleNativeResult } from "./native/commands";
 import { plugins } from "./plugins";
 import { closeSettings, openSettings, patchAppRegistry } from "./ui/overlay";
 import { installSettingsEntry } from "./ui/settingsEntry";
@@ -125,7 +126,8 @@ function main() {
     registerBridge({
         openSettings: () => openSettings(),
         closeSettings: () => closeSettings(),
-        showDiagnostics: () => showDiagnostics(native)
+        showDiagnostics: () => showDiagnostics(native),
+        onNativeResult: (id: unknown, result: unknown) => handleNativeResult(id, result)
     });
 
     const enabled = (p: (typeof plugins)[number]) => getSettings().plugins[p.name]?.enabled ?? !!p.enabledByDefault;

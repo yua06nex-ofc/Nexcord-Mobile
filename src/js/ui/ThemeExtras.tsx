@@ -8,6 +8,7 @@
 
 // テーマの画面の後半：背景の画像・フォント・共有コード・iOS 版でできないこと
 
+import { canPickImage, deleteLocalImage, imageUri, isLocalImage, pickBackgroundImage } from "../native/media";
 import { copyToClipboard, readClipboard } from "../native/modules";
 import { themeSettings, type ThemeSettings } from "../theme";
 import { encodeShareCode, IMAGE_FITS, imageActive, IOS_FONTS, isImageUrl, MAX_IMAGES, readShareCode, ROTATIONS, SLIDERS, themeShareData } from "../theme/extras";
@@ -38,6 +39,26 @@ export function ThemeExtras(props: { c: Colors; Section: SectionType; pick: (pat
     const removeImage = (link: string) => {
         const images = theme.images.filter(u => u !== link);
         pick({ images, activeImage: theme.activeImage === link ? images[0] ?? "" : theme.activeImage });
+        deleteLocalImage(link);
+    };
+    const [picking, setPicking] = React.useState(false);
+    const pickPhoto = async () => {
+        if (picking) return;
+        if (theme.images.length >= MAX_IMAGES) return props.onNotice(`画像は ${MAX_IMAGES} 枚までです。`);
+        setPicking(true);
+        try {
+            const result = await pickBackgroundImage();
+            if ("ref" in result) {
+                // 選んでいる間に設定が変わっているかもしれないので、読み直してから足す
+                const now = themeSettings();
+                pick({ images: [...now.images, result.ref].slice(0, MAX_IMAGES), activeImage: result.ref });
+                props.onNotice("写真を背景にしました。Discord を再読み込みすると、パネルが透けて見えます。");
+            } else if (result.error !== "cancelled") {
+                props.onNotice(result.error === "unsupported" ? "写真を選ぶには、新しい IPA（NexcordTweak 0.0.15 以上）が必要です。" : `写真を入れられませんでした（${result.error || "不明なエラー"}）。`);
+            }
+        } finally {
+            setPicking(false);
+        }
     };
     const row = { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border };
     const label = (title: string, detail?: string) => (
@@ -53,8 +74,12 @@ export function ThemeExtras(props: { c: Colors; Section: SectionType; pick: (pat
         <View>
             {h(Section, { title: "背景の画像（試験中）" },
                 <Text style={{ color: c.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 10 }}>
-                    好きな画像を Discord の背景にします。画像の URL（https://…）を入れてください。Discord の添付ファイルの URL は時間がたつと切れるので、画像を置いたサイトの URL がおすすめです。テーマが「Discord の色のまま」のときは使えません。
+                    好きな画像を Discord の背景にします。iPhone の写真から選ぶか、画像の URL（https://…）を入れてください。写真はこの iPhone の中にだけ保存され、どこにも送られません。テーマが「Discord の色のまま」のときは使えません。
                 </Text>,
+                canPickImage() ? h(Pressable, { onPress: pickPhoto, disabled: picking, style: { marginHorizontal: 16, marginTop: 12 } },
+                    <View style={{ borderRadius: 12, paddingVertical: 12, alignItems: "center", backgroundColor: c.accent, opacity: picking ? 0.6 : 1 }}>
+                        <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "700" }}>{picking ? "写真を選んでいます…" : "写真から選ぶ"}</Text>
+                    </View>) : <Text style={{ color: c.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 8 }}>写真から選ぶには、新しい IPA（NexcordTweak 0.0.15 以上）を入れ直してください。今は URL だけ使えます。</Text>,
                 <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 10 }}>
                     {TextInput ? <TextInput
                         value={url}
@@ -75,10 +100,11 @@ export function ThemeExtras(props: { c: Colors; Section: SectionType; pick: (pat
                 theme.images.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, paddingBottom: 6 }}>
                     {theme.images.map(link => h(Pressable, { key: link, onPress: () => pick({ activeImage: theme.activeImage === link ? "" : link }), onLongPress: () => removeImage(link), style: { margin: 4 } },
                         <View style={{ width: 92, height: 60, borderRadius: 10, overflow: "hidden", borderWidth: 2, borderColor: theme.activeImage === link ? c.accent : c.border }}>
-                            {Image ? h(Image, { source: { uri: link }, style: { width: "100%", height: "100%" }, resizeMode: "cover" }) : null}
+                            {Image ? h(Image, { source: { uri: imageUri(link) }, style: { width: "100%", height: "100%" }, resizeMode: "cover" }) : null}
+                            {isLocalImage(link) ? <View style={{ position: "absolute", left: 4, bottom: 4, paddingHorizontal: 5, borderRadius: 6, backgroundColor: "rgba(0,0,0,0.55)" }}><Text style={{ color: "#ffffff", fontSize: 10 }}>写真</Text></View> : null}
                         </View>))}
                 </View> : null,
-                theme.images.length ? <Text style={{ color: c.muted, fontSize: 12, paddingHorizontal: 16, paddingBottom: 10 }}>押すと使う／使わない、長押しで消します。いま：{using ? "使っている" : "使っていない"}</Text> : null,
+                theme.images.length ? <Text style={{ color: c.muted, fontSize: 12, paddingHorizontal: 16, paddingBottom: 10 }}>押すと使う／使わない、長押しで消します（写真はこの iPhone からも消えます）。いま：{using ? "使っている" : "使っていない"}</Text> : null,
                 using ? <View style={row}>{label("画像の合わせ方")}<ChoiceChips c={c} options={IMAGE_FITS} value={theme.imageFit} onChange={v => pick({ imageFit: v })} /></View> : null,
                 using ? <View style={row}>{label("画像の暗さ")}<StepSlider c={c} value={theme.dim} markers={[...SLIDERS.dim.markers]} unit={SLIDERS.dim.unit} onChange={v => pick({ dim: v })} /></View> : null,
                 using ? <View style={row}>{label("画像のぼかし")}<StepSlider c={c} value={theme.blur} markers={[...SLIDERS.blur.markers]} unit={SLIDERS.blur.unit} onChange={v => pick({ blur: v })} /></View> : null,

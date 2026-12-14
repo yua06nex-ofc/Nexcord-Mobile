@@ -19,13 +19,15 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
 };
 
 /** 用途ごとに先に使うサービス（Mirei AI の設計の表のとおり） */
-export const AUTO_ORDER: Record<"chat" | "long" | "translate", Provider[]> = {
+export const AUTO_ORDER: Record<"chat" | "long" | "translate" | "vision", Provider[]> = {
     // 会話・下書き：NVIDIA（qwen3.8-27b）→ Groq（qwen3-32b）→ Gemini
     chat: ["nvidia", "groq", "gemini", "openrouter"],
     // 長文の要約・解説：Gemini（100 万トークン）→ NVIDIA
     long: ["gemini", "nvidia", "groq", "openrouter"],
     // 翻訳：Gemini → NVIDIA → Groq
-    translate: ["gemini", "nvidia", "groq", "openrouter"]
+    translate: ["gemini", "nvidia", "groq", "openrouter"],
+    // 画像：Gemini（ふだんのモデルで画像も読める）→ OpenRouter → NVIDIA → Groq
+    vision: ["gemini", "openrouter", "nvidia", "groq"]
 };
 
 /** 実際に使う順番。おまかせのときは用途の順番を先に、決めた順番を後ろに足す（重なりは外す） */
@@ -60,12 +62,16 @@ export const settings = definePluginSettings({
     },
     nvidiaKey: { type: "string", secret: true, label: "NVIDIA Build の API キー", description: "無料の枠は、開発やお試し向けです", default: "" },
     nvidiaModel: { type: "string", label: "NVIDIA Build のモデル", default: "qwen/qwen3.8-27b" },
+    nvidiaVisionModel: { type: "string", label: "NVIDIA Build の画像を読むモデル", description: "画像を読むときに使うモデル。空なら上のモデルを使います（画像を読めないモデルだと、次のサービスに回します）", default: "" },
     geminiKey: { type: "string", secret: true, label: "Google Gemini の API キー", description: "AI Studio で作るキー。無料の枠では、送った内容が Google の製品の改善に使われることがあります", default: "" },
     geminiModel: { type: "string", label: "Google Gemini のモデル", default: "gemini-3.8-flash" },
+    geminiVisionModel: { type: "string", label: "Google Gemini の画像を読むモデル", description: "空なら上のモデルを使います（Gemini はふだんのモデルで画像も読めます）", default: "" },
     groqKey: { type: "string", secret: true, label: "Groq の API キー", default: "" },
     groqModel: { type: "string", label: "Groq のモデル", default: "qwen/qwen3-32b" },
+    groqVisionModel: { type: "string", label: "Groq の画像を読むモデル", description: "画像を読むときに使うモデル。空なら上のモデルを使います（画像を読めないモデルだと、次のサービスに回します）", default: "" },
     openrouterKey: { type: "string", secret: true, label: "OpenRouter の API キー", default: "" },
     openrouterModel: { type: "string", label: "OpenRouter のモデル", default: "openrouter/free" },
+    openrouterVisionModel: { type: "string", label: "OpenRouter の画像を読むモデル", description: "画像を読むときに使うモデル。空なら上のモデルを使います（画像を読めないモデルだと、次のサービスに回します）", default: "" },
     showBanner: {
         type: "boolean",
         label: "チャット欄の下に Mirei のバナーを出す",

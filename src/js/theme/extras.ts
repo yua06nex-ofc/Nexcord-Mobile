@@ -11,6 +11,7 @@
 // Windows 版で作ったコードを iPhone で、iPhone で作ったコードを Windows 版で読める。
 
 import { GRADIENT_PRESETS, isHexColor, makePalette, type Palette, PRESETS, rgba } from "./colors";
+import { isLocalImage } from "../native/media";
 
 export type ImageFit = "cover" | "contain" | "tile" | "center";
 export type Rotation = "off" | "start" | "15" | "60" | "180";
@@ -101,9 +102,14 @@ export function isImageUrl(value: unknown): value is string {
     return typeof value === "string" && /^https:\/\/[^\s"'<>]{4,2000}$/.test(value);
 }
 
+/** 背景に使える画像：https の URL か、端末に保存した写真（nexcord-local:…） */
+export function isThemeImage(value: unknown): value is string {
+    return isImageUrl(value) || (typeof value === "string" && isLocalImage(value));
+}
+
 export function pickExtras(theme: Record<string, unknown>): Partial<ExtraSettings> {
     const out: Partial<ExtraSettings> = {};
-    if (Array.isArray(theme.images)) out.images = theme.images.filter(isImageUrl).slice(0, MAX_IMAGES);
+    if (Array.isArray(theme.images)) out.images = theme.images.filter(isThemeImage).slice(0, MAX_IMAGES);
     if (typeof theme.activeImage === "string") out.activeImage = theme.activeImage;
     if (IMAGE_FITS.some(f => f.value === theme.imageFit)) out.imageFit = theme.imageFit as ImageFit;
     if (ROTATIONS.some(r => r.value === theme.rotation)) out.rotation = theme.rotation as Rotation;
@@ -169,7 +175,7 @@ export function replaceableFont(family: string | undefined) {
 const SHARE_PREFIX = "NX1.";
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-function utf8Bytes(text: string) {
+export function utf8Bytes(text: string) {
     const bytes: number[] = [];
     for (const char of text) {
         let cp = char.codePointAt(0)!;

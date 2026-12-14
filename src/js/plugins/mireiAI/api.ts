@@ -8,6 +8,8 @@
  */
 
 import { byStoreName, find } from "../../metro";
+import { FILE_RULES } from "./files";
+import type { MireiImage } from "./images";
 import { type Provider, PROVIDER_LABELS, providerOrderFor, settings } from "./settings";
 
 const ENDPOINTS: Record<Provider, string> = {
@@ -28,10 +30,11 @@ export type MireiTask =
     | { kind: "draft"; instruction: string; }
     | { kind: "translate"; text: string; }
     | { kind: "explain"; text: string; }
-    | { kind: "ask"; question: string; };
+    | { kind: "ask"; question: string; image?: MireiImage; };
 
 export interface MireiAnswer { text: string; provider: string; }
-interface ChatMessage { role: "system" | "user"; content: string; }
+type ContentPart = { type: "text"; text: string; } | { type: "image_url"; image_url: { url: string; }; };
+interface ChatMessage { role: "system" | "user"; content: string | ContentPart[]; }
 
 const store = (name: string) => find(byStoreName(name)) as Record<string, any> | undefined;
 
@@ -135,11 +138,12 @@ export const SYSTEM_PROMPT = `あなたは「Mirei AI（ミレイ エーアイ�
 - Discord のマークダウンは控えめに使ってください。`;
 
 function systemPrompt() {
-    return SYSTEM_PROMPT;
+    return `${SYSTEM_PROMPT}\n\n${FILE_RULES}`;
 }
 
 /** 用途（AI サービスの選び方と温度を決める） */
-export function useOf(task: MireiTask): "chat" | "long" | "translate" {
+export function useOf(task: MireiTask): "chat" | "long" | "translate" | "vision" {
+    if (task.kind === "ask" && task.image) return "vision";
     if (task.kind === "translate") return "translate";
     if (task.kind === "ask" || task.kind === "draft") return "chat";
     return "long";
@@ -182,7 +186,7 @@ export function buildPrompt(task: MireiTask, channelId: string | undefined): str
         case "explain":
             return `Explain the following text in plain words. Cover slang, abbreviations, references and technical terms a reader might not know.\n\n<text>\n${task.text}\n</text>`;
         case "ask":
-            return task.question;
+            return task.question || (task.image ? "この画像に何が写っているか、わかりやすく説明してください。文字があれば読み取ってください。" : "");
     }
 }
 
@@ -212,7 +216,7 @@ async function complete(provider: Provider, apiKey: string, model: string, messa
                 "Authorization": `Bearer ${apiKey}`,
                 "X-Title": "Mirei AI for Nexcord"
             },
-            body: JSON.stringify({ model, messages, temperature, max_tokens: 2048, stream: false })
+            body: JSON.stringify({ model, messages, temperature, max_tokens: 4096, stream: false })
         });
         const body = await res.text();
         if (body.length > MAX_RESPONSE_CHARS) return { success: false, status: res.status, error: "返事が大きすぎます" };
@@ -236,14 +240,29 @@ function describeFailure(provider: Provider, status: number, error: string) {
     return `${label}：${status ? `${status} ${error}` : error}`;
 }
 
-export async function runMirei(task: MireiTask, channelId?: string): Promise<MireiAnswer> {
-    const messages: ChatMessage[] = [
+/** 送るメッセージ。画像があるときは、文字と画像を並べる（OpenAI と同じ形） */
+export function buildMessages(task: MireiTask, channelId: string | undefined): ChatMessage[] {
+    const prompt = buildPrompt(task, channelId);
+    const image = task.kind === "ask" ? task.image : undefined;
+    return [
         { role: "system", content: systemPrompt() },
-        { role: "user", content: buildPrompt(task, channelId) }
+        { role: "user", content: image ? [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: image.dataUrl } }] : prompt }
     ];
+}
+
+export async function runMirei(task: MireiTask, channelId?: string): Promise<MireiAnswer> {
+    const messages = buildMessages(task, channelId);
     const s = settings.store;
     const keys: Record<Provider, string> = { nvidia: s.nvidiaKey, gemini: s.geminiKey, groq: s.groqKey, openrouter: s.openrouterKey };
-    const models: Record<Provider, string> = { nvidia: s.nvidiaModel, gemini: s.geminiModel, groq: s.groqModel, openrouter: s.openrouterModel };
+    const vision = useOf(task) === "vision";
+    // 画像のときは「画像を読むモデル」を使う（空なら、ふだんのモデル）
+    const pickModel = (normal: string, visionModel: string) => vision && visionModel.trim() ? visionModel : normal;
+    const models: Record<Provider, string> = {
+        nvidia: pickModel(s.nvidiaModel, s.nvidiaVisionModel),
+        gemini: pickModel(s.geminiModel, s.geminiVisionModel),
+        groq: pickModel(s.groqModel, s.groqVisionModel),
+        openrouter: pickModel(s.openrouterModel, s.openrouterVisionModel)
+    };
 
     const failures: string[] = [];
     for (const provider of providerOrderFor(useOf(task), s.routing, s.providerOrder)) {
@@ -253,5 +272,6 @@ export async function runMirei(task: MireiTask, channelId?: string): Promise<Mir
         if (result.success) return { text: result.text, provider: PROVIDER_LABELS[provider] };
         failures.push(describeFailure(provider, result.status, result.error));
     }
+    if (vision && failures.length) failures.push("画像を読めないモデルかもしれません。Mirei AI の設定の「画像を読むモデル」を変えるか、Google Gemini のキーを入れてください");
     throw new Error(failures.length ? failures.join("\n") : "API キーがまだありません。下の「設定」で、どれか 1 つの AI サービスのキーを入れてください");
 }
