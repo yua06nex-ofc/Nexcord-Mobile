@@ -74,8 +74,8 @@ export const settings = definePluginSettings({
     openrouterVisionModel: { type: "string", label: "OpenRouter の画像を読むモデル", description: "画像を読むときに使うモデル。空なら上のモデルを使います（画像を読めないモデルだと、次のサービスに回します）", default: "" },
     showBanner: {
         type: "boolean",
-        label: "チャット欄の下に Mirei のバナーを出す",
-        description: "入力欄のすぐ下に、要約や下書きをすぐ頼めるバナーを出します。表示がおかしいときはオフにしてください",
+        label: "チャット欄に Mirei AI のバーを出す",
+        description: "入力欄のすぐ上に、Windows 版と同じ「未読を要約・3行でまとめる・返信を下書き・質問する」のバーを出します。キーボードを開いている間は隠れます。表示がおかしいときはオフにしてください",
         default: true
     },
     showChatButton: {

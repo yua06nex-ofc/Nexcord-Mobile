@@ -10,21 +10,38 @@
 
 import { getNativeModule } from "./modules";
 
-export type TweakCommand = "reload" | "menu" | "pickImage" | "shareFile" | "deleteBackground" | "setAppIcon";
+export type TweakCommand = "reload" | "menu" | "pickImage" | "shareFile" | "deleteBackground" | "setAppIcon" | "trimMemory" | "memoryUsage" | "setShortcuts" | "takeShortcut" | "powerState" | "setFrameCap";
 
 let counter = 0;
 
-/** tweak がその操作を受け付けるか（reload・menu は tweak 0.0.14、写真とファイルは 0.0.15 から） */
+/** tweak がその操作を受け付けるか（reload・menu は tweak 0.0.14、写真とファイルは 0.0.15、メモリ・ホーム画面のメニュー・電池は 0.0.16 から） */
 export function tweakSupports(action: TweakCommand) {
     const native = (globalThis as { __NEXCORD_NATIVE__?: { commands?: unknown; }; }).__NEXCORD_NATIVE__;
     return Array.isArray(native?.commands) && native.commands.includes(action);
 }
 
+/**
+ * 続けて書くときにあける間。tweak は書かれたあとにメインのスレッドで読むので、すぐ次を書くと前の頼みごとが上書きされて消える。
+ * 起動したときに電池の様子・画面の書き換えの上限・ホーム画面のメニューを続けて頼むので、順番に間をあけて書く。
+ */
+const WRITE_GAP_MS = 300;
+let nextWriteAt = 0;
+
 function write(id: string, action: TweakCommand, payload?: Record<string, unknown>) {
     const manager = getNativeModule("SettingsManager")?.module as { setValues?: (values: Record<string, unknown>) => void; } | undefined;
     if (typeof manager?.setValues !== "function") return false;
+    const value = { "nexcord.command": JSON.stringify(payload ? { id, action, payload } : { id, action }) };
+    const now = Date.now();
+    const wait = Math.max(0, nextWriteAt - now);
+    nextWriteAt = now + wait + WRITE_GAP_MS;
+    if (wait) {
+        setTimeout(() => {
+            try { manager.setValues!(value); } catch { }
+        }, wait);
+        return true;
+    }
     try {
-        manager.setValues({ "nexcord.command": JSON.stringify(payload ? { id, action, payload } : { id, action }) });
+        manager.setValues(value);
         return true;
     } catch {
         return false;

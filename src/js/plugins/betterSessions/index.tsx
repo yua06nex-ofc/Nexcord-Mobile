@@ -15,6 +15,7 @@ import { definePlugin } from "../../api/plugins";
 import { getSettings, onSettingsChange, updateSettings } from "../../api/settings";
 import { log } from "../../logger";
 import { byProps, byStoreName, find, waitFor } from "../../metro";
+import { shouldPauseWork } from "../../power";
 import { openSettings } from "../../ui/overlay";
 import { COLORS } from "../../ui/panelColors";
 import { getReact, getReactNative, h } from "../../ui/react";
@@ -188,7 +189,8 @@ function schedule(): void {
     timer = undefined;
     if (!active || !settings.store.backgroundCheck) return;
     const minutes = Math.max(1, settings.store.checkInterval || 20);
-    timer = setInterval(() => void checkNewSessions(), minutes * 60 * 1000);
+    // 節電中（裏にいる間・低電力モード）は通信しない。戻ってつながり直したときに onConnectionOpen で確かめる
+    timer = setInterval(() => { if (!shouldPauseWork()) void checkNewSessions(); }, minutes * 60 * 1000);
 }
 
 /** つながったとき（起動したとき・つなぎ直したとき）に確かめる。続けて確かめすぎないよう 10 分あける */

@@ -6,7 +6,7 @@
  * Windows 版 nexcordTheme/components.tsx（BackgroundGallery・ShareCode）と fontPicker.tsx の移植。
  */
 
-// テーマの画面の部品：背景の写真（かんたん）と、画像の調整・フォント・共有コード・iOS 版でできないこと（くわしい設定）
+// カスタマイズの画面の部品：背景の写真と写真の見せ方（背景のタブ）・フォント（フォントのタブ）・共有コード（テーマのタブ）・iOS 版でできないこと
 
 import { canPickImage, deleteLocalImage, imageUri, isLocalImage, pickBackgroundImage } from "../native/media";
 import { copyToClipboard, readClipboard } from "../native/modules";
@@ -65,7 +65,7 @@ function Field(props: { label: string; hint?: string; children?: unknown; }) {
     );
 }
 
-/** かんたん：背景の写真（写真から選ぶ・並べた写真を押して切り替え・長押しで消す） */
+/** 背景のタブ：背景の写真（写真から選ぶ・並べた写真を押して切り替え・長押しで消す） */
 export function BackgroundPhotos(props: ExtrasProps) {
     const React = getReact();
     const { View, Text, Pressable, Image } = getReactNative();
@@ -99,7 +99,7 @@ export function BackgroundPhotos(props: ExtrasProps) {
     };
 
     const footer = theme.preset === "discord"
-        ? "テーマが「Discord の色のまま」のときは、背景の写真は使えません。"
+        ? "テーマが「Discord 標準」のときは、背景の写真は使えません。"
         : theme.images.length
             ? "押すと使う／使わない、長押しで消します。写真はこの iPhone の中にだけ保存されます。"
             : "写真はこの iPhone の中にだけ保存され、どこにも送られません。";
@@ -128,7 +128,7 @@ export function BackgroundPhotos(props: ExtrasProps) {
     );
 }
 
-/** くわしい設定：画像の URL・合わせ方・暗さ・ぼかし・パネルの濃さ・自動の切り替え */
+/** 背景のタブ：写真の見せ方（画像の URL・合わせ方・暗さ・ぼかし・パネルの濃さ・自動の切り替え） */
 export function BackgroundDetails(props: ExtrasProps) {
     const React = getReact();
     const { pick } = props;
@@ -137,7 +137,7 @@ export function BackgroundDetails(props: ExtrasProps) {
     const using = imageActive(theme);
     const add = (value: string) => { if (addImageUrl(value, props)) setUrl(""); };
     return (
-        <Group title="背景の画像" footer={using ? "パネルの濃さは、Discord を再読み込みすると反映されます。" : "画像を選ぶと、合わせ方や暗さを変えられます。"}>
+        <Group title="写真の見せ方" footer={using ? "パネルの濃さは、Discord を再読み込みすると反映されます。" : "画像を選ぶと、合わせ方や暗さを変えられます。"}>
             <InputRow value={url} onChange={setUrl} placeholder="画像の URL（https://…）" url onSubmit={() => add(url)}
                 actions={[
                     { label: "貼り付け", onPress: () => { readClipboard().then(v => v && add(v)); } },
@@ -152,7 +152,7 @@ export function BackgroundDetails(props: ExtrasProps) {
     );
 }
 
-/** くわしい設定：フォントと字の間 */
+/** フォントのタブ：フォントと字の間 */
 export function FontGroup(props: { pick: Pick; }) {
     const { View, Text, Pressable } = getReactNative();
     const theme = themeSettings();
@@ -175,7 +175,7 @@ export function FontGroup(props: { pick: Pick; }) {
     );
 }
 
-/** くわしい設定：テーマの共有コード（Windows 版の NX1. のコードも読める） */
+/** テーマのタブ：テーマの共有コード（Windows 版の NX1. のコードも読める） */
 export function ShareCodeGroup(props: ExtrasProps) {
     const React = getReact();
     const [code, setCode] = React.useState("");
@@ -187,7 +187,7 @@ export function ShareCodeGroup(props: ExtrasProps) {
         props.onNotice(`テーマのコードを読み込みました（${result.count} 項目）。再読み込みで反映されます。`);
     };
     return (
-        <Group title="共有コード" footer="色・グラデーション・フォントなどを短い文字にして交換できます。Windows 版のコードも読めます。画像そのものは入りません。" inset={52}>
+        <Group title="テーマを共有" footer="色・グラデーション・フォントなどを短い文字にして交換できます。Windows 版のコードも読めます。画像そのものは入りません。" inset={52}>
             <Cell title="自分のテーマのコードをコピー" tone="accent" icon={<Glyph name="copy" size={22} color={COLORS.accent} />} onPress={() => {
                 props.onNotice(copyToClipboard(encodeTheme(themeSettings())) ? "テーマのコードをコピーしました。" : "コピーできませんでした。");
             }} />
@@ -200,7 +200,7 @@ export function ShareCodeGroup(props: ExtrasProps) {
     );
 }
 
-/** くわしい設定のいちばん下：iOS 版でまだできないこと */
+/** 背景のタブのいちばん下：iOS 版でまだできないこと */
 export function NotYetOnIOS() {
     const { Text } = getReactNative();
     return (

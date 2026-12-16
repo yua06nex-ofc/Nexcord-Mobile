@@ -8,9 +8,9 @@
 // iOS の設定アプリのような落ち着いた並びにしたもの。色は選んだテーマ（panelColors）に合わせる。
 //
 // ページの並び：
-//   ホーム   … 検索 / よく使うもの（テーマ・ストア・Mirei AI）/ オンのプラグイン / オフのプラグイン /
+//   ホーム   … 検索 / よく使うもの（カスタマイズ・ストア・Mirei AI）/ オンのプラグイン / オフのプラグイン /
 //              全般 / 困ったとき / 情報
-//   テーマ   … かんたん（色の組み合わせ・背景の写真）/ くわしい設定（たたんである）
+//   カスタマイズ … プレビュー / テーマ・背景・フォント・アイコンのタブ（Windows 版のカスタマイズと同じ）
 //   ストア   … 検索 / Windows 版と同じ棚
 //   プラグイン … オンオフ / 使う / 設定 / iOS 版での違い
 // Discord の設定の一覧に出す Nexcord の項目（settingsEntry.tsx）も、この分け方と名前にそろえてある。
@@ -23,7 +23,8 @@ import { countInitialized, getRegistry } from "../metro";
 import { copyToClipboard } from "../native/modules";
 import { plugins } from "../plugins";
 import { getReact, getReactNative, h } from "./react";
-import { reloadDiscord, RELOAD_FAILED, ThemeSection } from "./ThemeSection";
+import { CustomizeSection, reloadDiscord, RELOAD_FAILED } from "./ThemeSection";
+import type { CustomizeTab } from "./customizeModel";
 import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
 import { panelColors, themeSettings } from "../theme";
@@ -71,7 +72,7 @@ function byName(a: PluginDef, b: PluginDef) {
 /** 一覧に出す、いまのテーマのあらまし */
 function themeSummary() {
     const t = themeSettings();
-    const name = t.preset === "custom" ? "自分で選んだ色" : t.preset === "discord" ? "Discord の色のまま" : PRESETS[t.preset as PresetName]?.label ?? t.preset;
+    const name = t.preset === "custom" ? "カスタム" : t.preset === "discord" ? "Discord 標準" : PRESETS[t.preset as PresetName]?.label ?? t.preset;
     const extra = [t.gradient ? "グラデーション" : "", imageActive(t) ? "背景の写真" : "", t.font ? "フォント" : ""].filter(Boolean).join("・");
     return extra ? `${name}（${extra}）` : name;
 }
@@ -96,11 +97,22 @@ function ThemeTile() {
     );
 }
 
+/** 検索の言葉から、カスタマイズのどのタブを開くか */
+function searchTab(query: string): CustomizeTab | undefined {
+    if (matchesQuery(query, "フォント 文字 font")) return "type";
+    if (matchesQuery(query, "アイコン icon")) return "icon";
+    if (matchesQuery(query, "背景 写真 画像 グラデーション")) return "background";
+    return undefined;
+}
+
+/** ページを持つプラグインの、画面に出す名前 */
+const PAGE_TITLES: Record<string, string> = { [MIREI_PLUGIN]: "Mirei AI", NexcordNavigator: "整理パネル" };
+
 function pageTitle(page: string) {
     if (page === HOME_PAGE) return "Nexcord";
     if (page === STORE_PAGE) return "ストア";
-    if (page === THEME_PAGE) return "テーマ";
-    return page === MIREI_PLUGIN ? "Mirei AI" : page;
+    if (page === THEME_PAGE) return "カスタマイズ";
+    return PAGE_TITLES[page] ?? page;
 }
 
 function hasVisibleOptions(plugin: PluginDef) {
@@ -202,11 +214,11 @@ function StorePage(props: { nav: Nav; query: string; setQuery: (q: string) => vo
     );
 }
 
-function ThemePage(props: { nav: Nav; advancedOpen: boolean; onNotice: (text: string) => void; }) {
+function ThemePage(props: { nav: Nav; initialTab?: CustomizeTab; onNotice: (text: string) => void; }) {
     return (
         <Stack>
-            <PageHeader back={{ label: props.nav.backLabel, onPress: props.nav.back }} title="テーマ" subtitle="色・背景の写真・フォントで、Discord を好みの見た目にします。Windows 版の NexcordTheme と同じ設定です。" />
-            <ThemeSection onNotice={props.onNotice} advancedOpen={props.advancedOpen} />
+            <PageHeader back={{ label: props.nav.backLabel, onPress: props.nav.back }} title="カスタマイズ" subtitle="チャットの見た目とアプリアイコンを選べます。Windows 版のカスタマイズと同じ設定です。" />
+            <CustomizeSection onNotice={props.onNotice} initialTab={props.initialTab} />
         </Stack>
     );
 }
@@ -228,7 +240,7 @@ export function matchesQuery(query: string, ...texts: (string | undefined)[]) {
 
 function HomePage(props: {
     nav: Nav; embedded?: boolean; query: string; setQuery: (q: string) => void;
-    openTheme: (advanced: boolean) => void; openStore: (query: string) => void; onNotice: (text: string) => void; onClose?: () => void;
+    openTheme: (tab?: CustomizeTab) => void; openStore: (query: string) => void; onNotice: (text: string) => void; onClose?: () => void;
 }) {
     const React = getReact();
     const { Text, Linking, View } = getReactNative();
@@ -293,10 +305,10 @@ function HomePage(props: {
 
     const entrances = (
         <Group inset={62}>
-            <Cell tall title="テーマ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme(false)} />
+            <Cell tall title="カスタマイズ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme()} />
             <Cell tall title="ストア" subtitle={`${plugins.length} 個のプラグインをジャンル別に`} icon={<GlyphTile name="store" />} chevron onPress={() => props.openStore("")} />
             {mirei ? <Cell tall title="Mirei AI" subtitle={isEnabled(mirei) ? "開く" : "オフ（押すとオンにできます）"} icon={<GlyphTile name="sparkle" />} chevron onPress={() => nav.open(mirei.name)} /> : null}
-            {pages.map(p => <Cell key={p.name} tall title={p.name} subtitle="開く" icon={<GlyphTile name="open" />} chevron onPress={() => nav.open(p.name)} />)}
+            {pages.map(p => <Cell key={p.name} tall title={PAGE_TITLES[p.name] ?? p.name} subtitle={p.name === "NexcordNavigator" ? "サーバー・チャンネル・DM をまとめて見る" : "開く"} icon={<GlyphTile name="open" />} chevron onPress={() => nav.open(p.name)} />)}
         </Group>
     );
 
@@ -315,8 +327,8 @@ function HomePage(props: {
                 .map(([key, def]) => <Cell key={`${p.name}.${key}`} title={def.label ?? key} subtitle={p.name} chevron onPress={() => nav.open(p.name)} />);
         });
         const pageHits = [
-            matchesQuery(q, "テーマ 色 カラー グラデーション 背景 写真 画像 フォント 共有コード theme")
-                ? <Cell key="theme" title="テーマ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme(!matchesQuery(q, "テーマ 色 カラー 背景 写真 theme"))} /> : null,
+            matchesQuery(q, "カスタマイズ テーマ 色 カラー グラデーション 背景 写真 画像 フォント 文字 アイコン 共有コード theme")
+                ? <Cell key="theme" title="カスタマイズ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme(searchTab(q))} /> : null,
             matchesQuery(q, "ストア プラグイン 追加 store") ? <Cell key="store" title="ストア" icon={<GlyphTile name="store" />} chevron onPress={() => props.openStore("")} /> : null
         ];
         const settingHits = [...general, ...help].filter(item => matchesQuery(q, item.words)).map(item => (item.searchRow ?? item.row)());
@@ -412,7 +424,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
     const [nav, setNav] = React.useState<{ page: string; stack: string[]; dir: "left" | "right" | "none"; }>({ page: props.initialPage ?? HOME_PAGE, stack: [], dir: "none" });
     const [query, setQuery] = React.useState("");
     const [storeQuery, setStoreQuery] = React.useState("");
-    const [themeAdvanced, setThemeAdvanced] = React.useState(false);
+    const [themeTab, setThemeTab] = React.useState<CustomizeTab | undefined>(undefined);
     const [notice, setNotice] = React.useState("");
 
     // お知らせは少したったら消す
@@ -430,7 +442,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
     const plugin = plugins.find(p => p.name === nav.page);
     let content: unknown;
     if (nav.page === STORE_PAGE) content = <StorePage nav={navApi} query={storeQuery} setQuery={setStoreQuery} />;
-    else if (nav.page === THEME_PAGE) content = <ThemePage nav={navApi} advancedOpen={themeAdvanced} onNotice={setNotice} />;
+    else if (nav.page === THEME_PAGE) content = <ThemePage nav={navApi} initialTab={themeTab} onNotice={setNotice} />;
     else if (plugin) content = <PluginPage plugin={plugin} nav={navApi} />;
     else content = (
         <HomePage
@@ -438,7 +450,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
             embedded={props.embedded}
             query={query}
             setQuery={setQuery}
-            openTheme={advanced => { setThemeAdvanced(advanced); open(THEME_PAGE); }}
+            openTheme={tab => { setThemeTab(tab); open(THEME_PAGE); }}
             openStore={q => { setStoreQuery(q); open(STORE_PAGE); }}
             onNotice={setNotice}
             onClose={props.onClose}

@@ -9,10 +9,12 @@
  */
 
 import { getSettings, onSettingsChange, updateSettings } from "../../api/settings";
+import { haptic } from "../../native/haptics";
 import { canPickImage, canShareFile, pickImageForAI, shareFile } from "../../native/media";
 import { copyToClipboard } from "../../native/modules";
 import { panelColors } from "../../theme";
-import { COLORS } from "../../ui/panelColors";
+import { useDecorLoop } from "../../ui/decor";
+import { COLORS, withAlpha } from "../../ui/panelColors";
 import { Fragment, getReact, getReactNative, h } from "../../ui/react";
 import { canReadChannel, currentChannel, type MireiAnswer, type MireiTask, runMirei } from "./api";
 import { chatInputState, onChatInputChange } from "./chatInput";
@@ -52,18 +54,17 @@ export function MireiAvatar(props: { state: MireiState; size: number; still?: bo
     const { Image, Animated, Easing } = getReactNative();
     // iOS の Discord では動く WebP が動かないので、静かな絵を React Native の動きで動かす
     const t = React.useRef(Animated ? new Animated.Value(0) : null).current;
-    React.useEffect(() => {
-        if (!t || props.still) return;
+    // 待っているときの動きは飾りなので、節電中は数秒で休む。考え中・返信中は動きで状態を知らせるので止めない
+    useDecorLoop(() => {
+        if (!t || props.still) return null;
         t.setValue(0);
         const duration = props.state === "thinking" ? 700 : props.state === "replying" ? 420 : 1800;
         const ease = Easing?.inOut?.(Easing.sin);
-        const loop = Animated.loop(Animated.sequence([
+        return Animated.loop(Animated.sequence([
             Animated.timing(t, { toValue: 1, duration, easing: ease, ...useNative }),
             Animated.timing(t, { toValue: 0, duration, easing: ease, ...useNative })
         ]));
-        loop.start();
-        return () => loop.stop();
-    }, [props.state, props.still]);
+    }, [props.state, props.still], { always: props.state !== "idle", settle: () => t && Animated.timing(t, { toValue: 0, duration: 400, ...useNative }).start() });
     if (!Image) return null;
     const style = { width: props.size, height: Math.round(props.size * RATIO) };
     const image = h(Image, { source: { uri: stillUri() }, style, resizeMode: "contain", accessibilityLabel: "Mirei" });
@@ -450,15 +451,11 @@ function MireiChatButton() {
         Animated.timing(shift, { toValue: buttonShift(keyboard.value), duration: keyboard.duration, easing: Easing?.out?.(Easing.cubic), ...useNative }).start();
     }, [keyboard.value]);
 
-    // 待っている間は、ふわふわ浮かぶ
-    React.useEffect(() => {
-        const loop = Animated.loop(Animated.sequence([
-            Animated.timing(float, { toValue: -4, duration: 2000, easing: Easing?.inOut?.(Easing.sin), ...useNative }),
-            Animated.timing(float, { toValue: 0, duration: 2000, easing: Easing?.inOut?.(Easing.sin), ...useNative })
-        ]));
-        loop.start();
-        return () => loop.stop();
-    }, []);
+    // 待っている間は、ふわふわ浮かぶ（節電中は数秒で休む）
+    useDecorLoop(() => visible ? Animated.loop(Animated.sequence([
+        Animated.timing(float, { toValue: -4, duration: 2000, easing: Easing?.inOut?.(Easing.sin), ...useNative }),
+        Animated.timing(float, { toValue: 0, duration: 2000, easing: Easing?.inOut?.(Easing.sin), ...useNative })
+    ])) : null, [visible], { settle: () => Animated.timing(float, { toValue: 0, duration: 400, ...useNative }).start() });
 
     const bounce = (to: number) => Animated.spring(press, { toValue: to, speed: 40, bounciness: 10, ...useNative }).start();
     const setTucked = (value: boolean) => {
@@ -529,7 +526,7 @@ function MireiChatButton() {
     );
 }
 
-// ---- チャット欄の下のバナー ----
+// ---- 入力欄の上のバー ----
 
 let bannerHidden = false;
 let pluginActive = false;
@@ -545,19 +542,33 @@ export function setMireiActive(active: boolean) {
     emitBanner();
 }
 
-function BannerChip(props: { label: string; onPress: () => void; disabled?: boolean; primary?: boolean; }) {
+/** Windows 版のバー（src/equicordplugins/mireiAI.desktop/bar.tsx）と同じ 4 つの操作 */
+const BAR_ACTIONS: { label: string; task?: MireiTask; needsChannel: boolean; }[] = [
+    { label: "未読を要約", task: { kind: "unread" }, needsChannel: true },
+    { label: "3行でまとめる", task: { kind: "threeLines" }, needsChannel: true },
+    { label: "返信を下書き", task: { kind: "draft", instruction: "" }, needsChannel: true },
+    { label: "質問する", needsChannel: false }
+];
+
+function BarAction(props: { label: string; onPress: () => void; disabled?: boolean; first?: boolean; }) {
     const { Pressable, Text, View } = getReactNative();
-    return h(Pressable, { onPress: props.disabled ? undefined : props.onPress, hitSlop: 4, style: { marginRight: 6 } },
-        <View style={{
-            paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999,
-            backgroundColor: props.primary ? COLORS.accent : "transparent", borderWidth: 1, borderColor: props.primary ? COLORS.accent : COLORS.border,
-            opacity: props.disabled ? 0.45 : 1
-        }}>
-            <Text style={{ color: props.primary ? "#ffffff" : COLORS.text, fontSize: 12.5, fontWeight: "600" }}>{props.label}</Text>
-        </View>);
+    return h(Pressable, {
+        onPress: props.disabled ? undefined : props.onPress,
+        hitSlop: 4,
+        accessibilityRole: "button",
+        accessibilityState: { disabled: !!props.disabled },
+        style: ({ pressed }: { pressed: boolean; }) => ({ marginRight: 6, opacity: props.disabled ? 0.4 : pressed ? 0.65 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })
+    },
+    <View style={{
+        paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999,
+        backgroundColor: props.first ? COLORS.accent : withAlpha(COLORS.accent, 0.14),
+        borderWidth: 1, borderColor: props.first ? COLORS.accent : withAlpha(COLORS.accent, 0.35)
+    }}>
+        <Text style={{ color: props.first ? "#ffffff" : COLORS.text, fontSize: 13, fontWeight: "600" }}>{props.label}</Text>
+    </View>);
 }
 
-/** 入力欄のすぐ下に出す Mirei のバナー（入力欄の部品の後ろに並べて描く） */
+/** 入力欄のすぐ上に出す Mirei AI のバー（Windows 版の入力欄の下のバーと同じ並び） */
 export function MireiBanner() {
     const React = getReact();
     const { View, Text, ScrollView, Pressable, Animated } = getReactNative();
@@ -581,29 +592,43 @@ export function MireiBanner() {
     Object.assign(COLORS, panelColors());
     const channel = currentChannel();
     const readable = !!channel && canReadChannel(channel.id);
+    const run = (task?: MireiTask) => {
+        haptic("light");
+        openMireiBar(task);
+    };
     return h(Animated.View, {
         style: {
-            position: "absolute", left: 12, right: 12, bottom: BUTTON_BOTTOM - 6,
+            position: "absolute", left: 10, right: 10, bottom: BUTTON_BOTTOM - 8,
             flexDirection: "row", alignItems: "center",
-            paddingLeft: 4, paddingRight: 2, height: 36, borderRadius: 18,
-            shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 },
-            backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border,
+            paddingLeft: 6, paddingRight: 2, height: 42, borderRadius: 21,
+            shadowColor: "#000", shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 4 },
+            backgroundColor: COLORS.card, borderWidth: 1, borderColor: withAlpha(COLORS.accent, 0.35),
             opacity: appear,
             transform: [{ translateY: appear.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }]
         }
     },
-    h(Pressable, { onPress: () => openMireiBar(), hitSlop: 6, style: { flexDirection: "row", alignItems: "center", marginRight: 6 } },
-        <MireiAvatar state="idle" size={30} still />),
-    h(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, keyboardShouldPersistTaps: "handled", style: { flex: 1 }, contentContainerStyle: { alignItems: "center" } },
-        h(BannerChip, { label: "要約", primary: true, disabled: !readable, onPress: () => openMireiBar({ kind: "unread" }) }),
-        h(BannerChip, { label: "3 行", disabled: !readable, onPress: () => openMireiBar({ kind: "threeLines" }) }),
-        h(BannerChip, { label: "下書き", disabled: !readable, onPress: () => openMireiBar({ kind: "draft", instruction: "" }) }),
-        h(BannerChip, { label: "聞く", onPress: () => openMireiBar() })),
+    h(Pressable, {
+        onPress: () => run(),
+        hitSlop: 6,
+        accessibilityRole: "button",
+        accessibilityLabel: "Mirei AI を開く",
+        style: { flexDirection: "row", alignItems: "center", paddingRight: 8, marginRight: 6, borderRightWidth: 1, borderRightColor: COLORS.border }
+    },
+    <MireiAvatar state="idle" size={26} still />,
+    <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "800", marginLeft: 4 }}>Mirei AI</Text>),
+    h(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, keyboardShouldPersistTaps: "handled", style: { flex: 1 }, contentContainerStyle: { alignItems: "center", paddingRight: 4 } },
+        ...BAR_ACTIONS.map((action, i) => h(BarAction, {
+            key: action.label,
+            label: action.label,
+            first: i === 0,
+            disabled: action.needsChannel && !readable,
+            onPress: () => run(action.task)
+        }))),
     h(Pressable, {
         onPress: () => { bannerHidden = true; emitBanner(); },
         hitSlop: 10,
-        accessibilityLabel: "バナーを隠す（Discord を再起動すると戻ります）"
-    }, <Text style={{ color: COLORS.muted, fontSize: 16, paddingHorizontal: 6 }}>×</Text>));
+        accessibilityLabel: "バーを隠す（Discord を再起動すると戻ります）"
+    }, <Text style={{ color: COLORS.muted, fontSize: 16, paddingHorizontal: 7 }}>×</Text>));
 }
 
 // ---- Mirei AI について ----

@@ -34,7 +34,7 @@ static void HandleCommand(void) {
         NXReloadApp();
     } else if ([action isEqualToString:@"menu"]) {
         NXShowRecoveryMenu();
-    } else if (![action isKindOfClass:[NSString class]] || !NXHandleMediaCommand(action, command)) {
+    } else if (![action isKindOfClass:[NSString class]] || (!NXHandleMediaCommand(action, command) && !NXHandleMemoryCommand(action, command) && !NXHandleDeviceCommand(action, command))) {
         NXLog(@"知らない頼みごとです: %@", action);
     }
 }

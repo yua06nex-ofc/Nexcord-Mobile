@@ -20,6 +20,7 @@ import { log, recentLogs } from "./logger";
 import * as metro from "./metro";
 import { registerBridge } from "./native/bridge";
 import { handleNativeResult } from "./native/commands";
+import { emitNativeEvent } from "./native/events";
 import { plugins } from "./plugins";
 import { closeSettings, openSettings, patchAppRegistry } from "./ui/overlay";
 import { installSettingsEntry } from "./ui/settingsEntry";
@@ -127,7 +128,8 @@ function main() {
         openSettings: () => openSettings(),
         closeSettings: () => closeSettings(),
         showDiagnostics: () => showDiagnostics(native),
-        onNativeResult: (id: unknown, result: unknown) => handleNativeResult(id, result)
+        onNativeResult: (id: unknown, result: unknown) => handleNativeResult(id, result),
+        onNativeEvent: (name: unknown, payload: unknown) => emitNativeEvent(name, payload)
     });
 
     const enabled = (p: (typeof plugins)[number]) => getSettings().plugins[p.name]?.enabled ?? !!p.enabledByDefault;

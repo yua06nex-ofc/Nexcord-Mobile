@@ -59,6 +59,11 @@ void NXShowRecoveryMenu(void) {
             [menu addAction:[UIAlertAction actionWithTitle:@"Nexcord の設定を開く" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                 NXCallJS(@"openSettings", @[]);
             }]];
+            if (NXEventsReady()) {
+                [menu addAction:[UIAlertAction actionWithTitle:@"サーバー・チャンネル・DM の整理" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    NXCallJS(@"onNativeEvent", @[@"openNavigator", @{}]);
+                }]];
+            }
         }
         [menu addAction:[UIAlertAction actionWithTitle:@"セーフモードで再起動" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             NXSetSafeModeNextLaunch(YES);

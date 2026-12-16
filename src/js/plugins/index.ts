@@ -14,6 +14,8 @@ import KeywordNotify from "./keywordNotify";
 import MessageLatency from "./messageLatency";
 import MireiAI from "./mireiAI";
 import NexcordLite from "./nexcordLite";
+import NexcordNoPromos from "./nexcordNoPromos";
+import NexcordNavigator from "./nexcordNavigator";
 import NexcordNotifyRules from "./nexcordNotifyRules";
 import NexcordProfiles from "./nexcordProfiles";
 import NexcordShield from "./nexcordShield";
@@ -36,6 +38,8 @@ export const plugins: PluginDef[] = [
     NexcordShield,
     MireiAI,
     NexcordLite,
+    NexcordNoPromos,
+    NexcordNavigator,
     NexcordNotifyRules,
     NexcordProfiles,
     AnonymiseFileNames,

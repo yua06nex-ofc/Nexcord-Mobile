@@ -282,7 +282,7 @@ export function PrimaryButton(props: { label: string; onPress: () => void; disab
 
 // ---- 小さな絵（文字の飾りではなく、線と丸で描く） ----
 
-export type GlyphName = "theme" | "store" | "sparkle" | "reload" | "pulse" | "copy" | "lifebuoy" | "doc" | "info" | "code" | "search" | "photo" | "open";
+export type GlyphName = "theme" | "store" | "sparkle" | "reload" | "pulse" | "copy" | "lifebuoy" | "doc" | "info" | "code" | "search" | "photo" | "open" | "type" | "appIcon";
 
 /** 単色の小さな絵。Discord の設定の一覧（IconComponent）でも使う */
 export function Glyph(props: { name: GlyphName; size?: unknown; color?: unknown; }) {
@@ -345,6 +345,13 @@ export function Glyph(props: { name: GlyphName; size?: unknown; color?: unknown;
                 h(View, { key: 1, style: { position: "absolute", left: s * 0.04, right: s * 0.04, top: s * 0.14, bottom: s * 0.14, borderRadius: s * 0.12, borderWidth: line, borderColor: col } }),
                 h(View, { key: 2, style: { position: "absolute", right: s * 0.22, top: s * 0.3, width: s * 0.16, height: s * 0.16, borderRadius: s, backgroundColor: col } }),
                 h(View, { key: 3, style: { position: "absolute", left: s * 0.18, bottom: s * 0.26, width: s * 0.34, height: s * 0.34, backgroundColor: col, transform: [{ rotate: "45deg" }, { translateY: s * 0.12 }] } })
+            ]);
+        case "type":
+            return box(<Text style={{ color: col, fontSize: s * 0.62, lineHeight: s, textAlign: "center", fontWeight: "700" }}>Aa</Text>);
+        case "appIcon":
+            return box([
+                h(View, { key: 1, style: { position: "absolute", left: s * 0.1, top: s * 0.1, width: s * 0.8, height: s * 0.8, borderRadius: s * 0.24, borderWidth: line, borderColor: col } }),
+                h(View, { key: 2, style: { position: "absolute", left: s * 0.36, top: s * 0.36, width: s * 0.28, height: s * 0.28, borderRadius: s, backgroundColor: col } })
             ]);
         case "open":
             return box([

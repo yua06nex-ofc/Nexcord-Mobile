@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// 設定画面の「テーマ」。Windows 版の NexcordTheme の色の選び方（プリセット・カスタム・Discord のまま）と同じ。
-// 「かんたん」（色の組み合わせを丸で選ぶ・背景の写真）と、「くわしい設定」（たたんでおく）に分ける。
+// 設定画面の「カスタマイズ」。Windows 版の src/nexcord/customize と同じく、上にチャットのプレビュー、
+// その下に「テーマ・背景・フォント・アイコン」のタブを置く。色の選び方は Windows 版の NexcordTheme と同じ。
 // Discord の画面は色を描くときに一度だけ読むので、変えたら再読み込みで反映する。
 
 import { updateSettings } from "../api/settings";
@@ -13,7 +13,9 @@ import { sendTweakCommand } from "../native/commands";
 import { getNativeModule } from "../native/modules";
 import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, PRESETS, type PresetName } from "../theme/colors";
 import { THEME_DEFAULTS, themeSettings, type ThemeSettings } from "../theme";
-import { Cell, ChoiceChips, DisclosureCell, Group, PrimaryButton, Reveal, SwitchCell } from "./controls";
+import { Cell, ChoiceChips, Glyph, type GlyphName, Group, PrimaryButton } from "./controls";
+import { CustomizePreview } from "./CustomizePreview";
+import { backgroundMode, CUSTOMIZE_TABS, type CustomizeTab, MODE_LABELS, modePatch, TAB_LABELS, themeName, type BackgroundMode } from "./customizeModel";
 import { COLORS, tones } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
 import { APP_ICONS, canSetAppIcon, currentAppIcon, iconPreviewUri, setAppIcon } from "../native/appIcon";
@@ -97,7 +99,7 @@ const GRADIENT_LABELS: Record<GradientPresetName, string> = {
     forest: "Forest", night: "Night", rainbow: "Rainbow"
 };
 
-/** くわしい設定：グラデーション */
+/** 背景：グラデーションの色と向き */
 function GradientGroups(props: { theme: ThemeSettings; pick: (patch: Partial<ThemeSettings>) => void; }) {
     const { theme, pick } = props;
     const names = Object.keys(GRADIENT_PRESETS) as GradientPresetName[];
@@ -111,14 +113,11 @@ function GradientGroups(props: { theme: ThemeSettings; pick: (patch: Partial<The
     };
     return (
         <Group title="グラデーション" footer="Discord のグラデーションテーマの仕組みを借ります。この iPhone の中だけで、アカウントの設定は変えません。">
-            <SwitchCell title="背景をグラデーションにする" checked={theme.gradient} onChange={v => pick({ gradient: v })} />
-            {theme.gradient ? (
-                <DotGrid>
-                    {names.map(name => h(ColorDot, { key: name, kind: "stripes", label: GRADIENT_LABELS[name], colors: [...GRADIENT_PRESETS[name]], selected: theme.gradientPreset === name, onPress: () => pick({ gradientPreset: name }) }))}
-                    {h(ColorDot, { key: "custom", kind: "stripes", label: "自分で", colors: custom.filter(Boolean), selected: theme.gradientPreset === "custom", onPress: () => pick({ gradientPreset: "custom" }) })}
-                </DotGrid>
-            ) : null}
-            {theme.gradient && theme.gradientPreset === "custom" ? [
+            <DotGrid>
+                {names.map(name => h(ColorDot, { key: name, kind: "stripes", label: GRADIENT_LABELS[name], colors: [...GRADIENT_PRESETS[name]], selected: theme.gradientPreset === name, onPress: () => pick({ gradientPreset: name }) }))}
+                {h(ColorDot, { key: "custom", kind: "stripes", label: "カスタム", colors: custom.filter(Boolean), selected: theme.gradientPreset === "custom", onPress: () => pick({ gradientPreset: "custom" }) })}
+            </DotGrid>
+            {theme.gradientPreset === "custom" ? [
                 <HexInput key="a" label="はじめの色" value={custom[0]} onChange={value => setCustom(0, value)} />,
                 <HexInput key="b" label="まんなかの色" value={custom[1] || "#7c8cff"} onChange={value => setCustom(1, value)} />,
                 <HexInput key="c" label="おわりの色" value={custom[2]} onChange={value => setCustom(2, value)} />,
@@ -126,9 +125,7 @@ function GradientGroups(props: { theme: ThemeSettings; pick: (patch: Partial<The
                     ? <Cell key="d" title="まんなかの色を使わない（2 色にする）" tone="accent" onPress={() => setCustom(1, "")} />
                     : null
             ] : null}
-            {theme.gradient ? (
-                <AngleRow value={theme.gradientAngle} onChange={v => pick({ gradientAngle: v })} />
-            ) : null}
+            <AngleRow value={theme.gradientAngle} onChange={v => pick({ gradientAngle: v })} />
         </Group>
     );
 }
@@ -143,30 +140,51 @@ function AngleRow(props: { value: number; onChange: (value: number) => void; }) 
     );
 }
 
-/** テーマのページの中身（頭の部分は SettingsPanel が出す） */
-export function ThemeSection(props: { onNotice: (text: string) => void; advancedOpen?: boolean; }) {
-    const React = getReact();
+const TAB_GLYPHS: Record<CustomizeTab, GlyphName> = { theme: "theme", background: "photo", type: "type", icon: "appIcon" };
+
+/** 最後に開いていたタブ（Windows 版と同じく、もう一度開いたときに続きから） */
+let lastTab: CustomizeTab = "theme";
+
+/** タブの切り替え（iOS の区切りのボタンのような形） */
+function TabBar(props: { value: CustomizeTab; onChange: (tab: CustomizeTab) => void; }) {
+    const { View, Text, Pressable } = getReactNative();
+    return (
+        <View style={{ flexDirection: "row", padding: 3, borderRadius: 16, backgroundColor: tones().field, marginBottom: 22 }}>
+            {CUSTOMIZE_TABS.map(tab => {
+                const selected = tab === props.value;
+                return h(Pressable, { key: tab, onPress: () => props.onChange(tab), accessibilityRole: "tab", accessibilityState: { selected }, style: { flex: 1 } },
+                    <View style={{
+                        alignItems: "center", paddingVertical: 8, borderRadius: 13,
+                        backgroundColor: selected ? COLORS.card : "transparent",
+                        shadowColor: "#000000", shadowOpacity: selected ? 0.18 : 0, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }
+                    }}>
+                        <Glyph name={TAB_GLYPHS[tab]} size={18} color={selected ? COLORS.accent : COLORS.muted} />
+                        <Text style={{ color: selected ? COLORS.text : COLORS.muted, fontSize: 12, fontWeight: selected ? "700" : "500", marginTop: 4 }}>{TAB_LABELS[tab]}</Text>
+                    </View>);
+            })}
+        </View>
+    );
+}
+
+/** 変えたあとに出す、反映のための帯 */
+function ApplyBar(props: { onNotice: (text: string) => void; }) {
+    const { View, Text } = getReactNative();
+    return (
+        <View style={{ backgroundColor: tones().accentSoft, borderRadius: 16, padding: 14, marginBottom: 22 }}>
+            <Text style={{ color: COLORS.text, fontSize: 14, lineHeight: 20, marginBottom: 10 }}>未反映の変更があります。Discord を再読み込みすると、全体に反映されます。</Text>
+            <PrimaryButton label="再読み込みして反映" onPress={() => { if (!reloadDiscord()) props.onNotice(RELOAD_FAILED); }} />
+        </View>
+    );
+}
+
+/** テーマ：色の組み合わせと共有コード */
+function ThemeTab(props: { theme: ThemeSettings; pick: (patch: Partial<ThemeSettings>) => void; onNotice: (text: string) => void; }) {
     const { View } = getReactNative();
-    const theme = themeSettings();
-    const [changed, setChanged] = React.useState(false);
-    const [advanced, setAdvanced] = React.useState(!!props.advancedOpen);
-
-    const pick = (patch: Partial<ThemeSettings>) => {
-        setTheme(patch);
-        setChanged(true);
-    };
+    const { theme, pick } = props;
     const names = Object.keys(PRESETS) as PresetName[];
-    const extras = { pick, onNotice: props.onNotice };
-
     return (
         <View>
-            {changed ? (
-                <View style={{ marginBottom: 22 }}>
-                    <PrimaryButton label="Discord を再読み込みして反映" onPress={() => { if (!reloadDiscord()) props.onNotice(RELOAD_FAILED); }} />
-                </View>
-            ) : null}
-
-            <Group title="色の組み合わせ" footer={theme.preset === "custom" ? undefined : "選んだ色は、Discord を再読み込みすると全体に反映されます。"}>
+            <Group title="チャットテーマ" aside={themeName(theme.preset)} footer={theme.preset === "discord" ? "Discord 標準のときは、背景の写真は使えません。" : "選んだ色は、Discord を再読み込みすると全体に反映されます。"}>
                 <DotGrid>
                     {names.map(name => h(ColorDot, {
                         key: name, kind: "theme",
@@ -175,30 +193,81 @@ export function ThemeSection(props: { onNotice: (text: string) => void; advanced
                         selected: theme.preset === name,
                         onPress: () => pick({ preset: name })
                     }))}
-                    {h(ColorDot, { key: "custom", kind: "theme", label: "自分で", colors: [theme.customBase, theme.customAccent], selected: theme.preset === "custom", onPress: () => pick({ preset: "custom" }) })}
-                    {h(ColorDot, { key: "discord", kind: "theme", label: "Discord のまま", colors: ["#313338", "#5865f2"], selected: theme.preset === "discord", onPress: () => pick({ preset: "discord" }) })}
+                    {h(ColorDot, { key: "custom", kind: "theme", label: "カスタム", colors: [theme.customBase, theme.customAccent], selected: theme.preset === "custom", onPress: () => pick({ preset: "custom" }) })}
+                    {h(ColorDot, { key: "discord", kind: "theme", label: "Discord 標準", colors: ["#313338", "#5865f2"], selected: theme.preset === "discord", onPress: () => pick({ preset: "discord" }) })}
                 </DotGrid>
                 {theme.preset === "custom" ? [
-                    <HexInput key="base" label="背景の色" value={theme.customBase} onChange={value => pick({ customBase: value })} />,
-                    <HexInput key="accent" label="アクセントの色" value={theme.customAccent} onChange={value => pick({ customAccent: value })} />,
+                    <HexInput key="base" label="背景" value={theme.customBase} onChange={value => pick({ customBase: value })} />,
+                    <HexInput key="accent" label="アクセント" value={theme.customAccent} onChange={value => pick({ customAccent: value })} />,
                     <Cell key="reset" title="Nexcord の色に戻す" tone="accent" onPress={() => pick({ customBase: THEME_DEFAULTS.customBase, customAccent: THEME_DEFAULTS.customAccent })} />
                 ] : null}
             </Group>
+            <ShareCodeGroup pick={pick} onNotice={props.onNotice} />
+        </View>
+    );
+}
 
-            <BackgroundPhotos {...extras} />
-
-            <AppIconGroup onNotice={props.onNotice} />
-
-            <Group>
-                <DisclosureCell title="くわしい設定" subtitle="グラデーション・画像の調整・フォント・共有コード" open={advanced} onToggle={() => setAdvanced(!advanced)} />
+/** 背景：種類（単色・グラデーション・写真）を選んで、その中身を出す */
+function BackgroundTab(props: { theme: ThemeSettings; pick: (patch: Partial<ThemeSettings>) => void; onNotice: (text: string) => void; onPickTheme: () => void; }) {
+    const React = getReact();
+    const { View } = getReactNative();
+    const { theme, pick } = props;
+    const [mode, setMode] = React.useState<BackgroundMode>(backgroundMode(theme));
+    const extras = { pick, onNotice: props.onNotice };
+    const choose = (next: BackgroundMode) => {
+        setMode(next);
+        pick(modePatch(next, themeSettings()));
+    };
+    const options = (Object.keys(MODE_LABELS) as BackgroundMode[]).map(value => ({ label: MODE_LABELS[value], value }));
+    return (
+        <View>
+            <Group title="背景の種類" footer={mode === "photo" && theme.preset === "discord" ? "テーマが「Discord 標準」のときは、写真は使えません。テーマのタブで色を選んでください。" : undefined}>
+                <View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+                    <ChoiceChips c={COLORS} options={options} value={mode} onChange={choose} />
+                </View>
             </Group>
-            <Reveal open={advanced}>
-                <GradientGroups theme={theme} pick={pick} />
-                <BackgroundDetails {...extras} />
-                <FontGroup pick={pick} />
-                <ShareCodeGroup {...extras} />
-                <NotYetOnIOS />
-            </Reveal>
+            {mode === "solid" ? (
+                <Group footer={`テーマ「${themeName(theme.preset)}」の背景色を使っています。`}>
+                    <Cell title="テーマを選ぶ" tone="accent" chevron onPress={props.onPickTheme} />
+                </Group>
+            ) : null}
+            {mode === "gradient" ? <GradientGroups theme={theme} pick={pick} /> : null}
+            {mode === "photo" ? <BackgroundPhotos {...extras} /> : null}
+            {mode === "photo" ? <BackgroundDetails {...extras} /> : null}
+            <NotYetOnIOS />
+        </View>
+    );
+}
+
+/** カスタマイズのページの中身（頭の部分は SettingsPanel が出す） */
+export function CustomizeSection(props: { onNotice: (text: string) => void; initialTab?: CustomizeTab; }) {
+    const React = getReact();
+    const { View } = getReactNative();
+    const theme = themeSettings();
+    const [changed, setChanged] = React.useState(false);
+    const [tab, setTab] = React.useState<CustomizeTab>(props.initialTab ?? lastTab);
+
+    const pick = (patch: Partial<ThemeSettings>) => {
+        setTheme(patch);
+        setChanged(true);
+    };
+    const choose = (next: CustomizeTab) => {
+        lastTab = next;
+        setTab(next);
+    };
+
+    let panel: unknown;
+    if (tab === "theme") panel = <ThemeTab theme={theme} pick={pick} onNotice={props.onNotice} />;
+    else if (tab === "background") panel = <BackgroundTab theme={theme} pick={pick} onNotice={props.onNotice} onPickTheme={() => choose("theme")} />;
+    else if (tab === "type") panel = <FontGroup pick={pick} />;
+    else panel = <AppIconGroup onNotice={props.onNotice} />;
+
+    return (
+        <View>
+            <CustomizePreview theme={theme} icon={tab === "icon"} />
+            {changed ? <ApplyBar onNotice={props.onNotice} /> : null}
+            <TabBar value={tab} onChange={choose} />
+            {panel}
         </View>
     );
 }

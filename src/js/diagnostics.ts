@@ -16,6 +16,9 @@ import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
 import { notifyState } from "./plugins/nexcordNotifyRules";
+import { liteState } from "./plugins/nexcordLite";
+import { navigatorReport } from "./plugins/nexcordNavigator";
+import { noPromosState } from "./plugins/nexcordNoPromos";
 
 function chatInputReport() {
     const { wrapped, mounted } = chatInputState;
@@ -77,6 +80,12 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("メッセージの行", `${messageRowsState.status}（${messageRowsState.via || "-"}、行 ${messageRowsState.rows}・変更 ${messageRowsState.changed}・拒否 ${messageRowsState.rejected}）`);
     if (isRunning("MireiAI")) add("Mirei のボタン", chatInputReport());
     if (isRunning("NexcordNotifyRules")) add("通知ルール", `${notifyState.status}（知らせた数 ${notifyState.shown}）`);
+    if (isRunning("NexcordNoPromos")) add("宣伝消し", `${noPromosState.status}（一覧 ${noPromosState.names}・手を入れた ${noPromosState.patched.join(", ") || "なし"}・隠した ${noPromosState.hidden.join(", ") || "なし"}）`);
+    if (isRunning("NexcordLite")) add("軽量モード", `${liteState.status}（電池 ${liteState.power}・書き換えの上限 ${liteState.frameCap}・返した回数 ${liteState.trims}・${liteState.last}・戻した設定 ${liteState.restored}）`);
+    if (isRunning("NexcordNavigator")) {
+        const nav = navigatorReport();
+        add("整理パネル", `開いた ${nav.opened} 回・移った ${nav.jumps} 回・移れなかった ${nav.failed} 回・移り方 ${nav.navigate}・ないストア ${nav.stores}・ホーム画面のメニュー ${nav.shortcuts}・最近 ${nav.recents} 件`);
+    }
 
     const reg = getRegistry();
     if (reg) {

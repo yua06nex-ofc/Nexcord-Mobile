@@ -127,7 +127,7 @@ test("Discord の設定に Nexcord の項目と見出しが足される", { skip
     assert.deepEqual([...sections[0].settings], ["NEXCORD", "NEXCORD_THEME", "NEXCORD_STORE", "NEXCORD_MIREI"]);
     assert.equal(sections.filter((s: any) => s.settings.includes("NEXCORD")).length, 1);
     assert.equal(sections.length, 4);
-    for (const [key, title] of [["NEXCORD_THEME", "テーマ"], ["NEXCORD_STORE", "ストア"], ["NEXCORD_MIREI", "Mirei AI"]]) {
+    for (const [key, title] of [["NEXCORD_THEME", "カスタマイズ"], ["NEXCORD_STORE", "ストア"], ["NEXCORD_MIREI", "Mirei AI"]]) {
         assert.equal(config[key].type, "route");
         assert.equal(config[key].useTitle(), title);
         assert.equal(config[key].screen.route, key);

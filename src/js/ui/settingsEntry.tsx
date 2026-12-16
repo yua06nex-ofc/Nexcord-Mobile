@@ -13,7 +13,7 @@
 // 形が読めなかったときは何も足さず、診断に様子を残す（復旧メニューからはいつでも開ける）。
 //
 // 並び・名前・絵は、Nexcord の設定画面（SettingsPanel）の分け方と同じにする：
-//   「Nexcord」の見出し … Nexcord（ホーム）・テーマ・ストア・Mirei AI（よく使うもの）
+//   「Nexcord」の見出し … Nexcord（ホーム）・カスタマイズ・ストア・Mirei AI（よく使うもの）
 //   「開発者設定」の見出し → 「困ったとき（Nexcord）」… 再読み込み・診断・復旧メニュー・版
 
 import { after } from "../api/patcher";
@@ -73,7 +73,7 @@ interface Shortcut { key: string; title: string; page?: string; Icon: (props: { 
 function shortcuts(): Shortcut[] {
     const list: Shortcut[] = [
         { key: ROUTE_KEY, title: TITLE, Icon: NexcordIcon },
-        { key: "NEXCORD_THEME", title: "テーマ", page: THEME_PAGE, Icon: glyphIcon("theme") },
+        { key: "NEXCORD_THEME", title: "カスタマイズ", page: THEME_PAGE, Icon: glyphIcon("theme") },
         { key: "NEXCORD_STORE", title: "ストア", page: STORE_PAGE, Icon: glyphIcon("store") }
     ];
     if (plugins.some(p => p.name === MIREI_PLUGIN)) list.push({ key: "NEXCORD_MIREI", title: "Mirei AI", page: MIREI_PLUGIN, Icon: glyphIcon("sparkle") });

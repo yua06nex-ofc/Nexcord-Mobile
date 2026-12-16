@@ -11,6 +11,7 @@ import { getSettings, onSettingsChange, updateSettings } from "../api/settings";
 import { isObject } from "../lib/describe";
 import { log } from "../logger";
 import { byProps, tracked, waitFor } from "../metro";
+import { shouldPauseWork } from "../power";
 import { imageActive, nextImage, replaceableFont, weightOf } from "./extras";
 
 export const themeRuntimeState = {
@@ -102,7 +103,8 @@ function restartRotation() {
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
     const minutes = Number(rotation);
-    if (minutes > 0) timer = setInterval(() => showNext(false), minutes * 60_000);
+    // 節電中（裏にいる間・低電力モード）は切り替えない。見えないときに写真を読み込むと電池を使う
+    if (minutes > 0) timer = setInterval(() => { if (!shouldPauseWork()) showNext(false); }, minutes * 60_000);
     themeRuntimeState.rotation = minutes > 0 ? `${minutes} 分ごと` : rotation === "start" ? "起動のたび" : "しない";
 }
 

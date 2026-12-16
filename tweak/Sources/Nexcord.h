@@ -74,5 +74,19 @@ void NXCommandsBegin(void);
 UIViewController *NXTopViewController(void);
 /** 写真を選ぶ・ファイルを共有する・背景の写真を消す（Media.m）。その操作なら YES */
 BOOL NXHandleMediaCommand(NSString *action, NSDictionary *command);
+
+// 軽量モードのメモリ（Memory.m）
+/** アプリがいま使っているメモリ（iOS が数える phys_footprint）。測れなければ 0 */
+uint64_t NXMemoryFootprint(void);
+/** trimMemory・memoryUsage を扱ったら YES */
+BOOL NXHandleMemoryCommand(NSString *action, NSDictionary *command);
+
+// iOS だけの機能（Device.m）
+/** ホーム画面のメニューを受け取れるようにし、低電力モードの切り替えを見張る。起動時に 1 回呼ぶ */
+void NXDeviceBegin(void);
+/** setShortcuts・takeShortcut・powerState・setFrameCap を扱ったら YES */
+BOOL NXHandleDeviceCommand(NSString *action, NSDictionary *command);
+/** JS が知らせ（onNativeEvent）を受け取れるか */
+BOOL NXEventsReady(void);
 /** 3 本の指の長押しで復旧メニューを開けるようにする（窓ごとに 1 回） */
 void NXAttachMenuGesture(UIWindow *window);
