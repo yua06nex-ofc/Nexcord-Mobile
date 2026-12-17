@@ -49,9 +49,23 @@ jobs:
           name: nexcord.js
           path: tweak/Resources
       - name: Theos を用意する
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install ldid make dpkg xz
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          # Intel の Mac では Homebrew の配布物がなく、部品をソースから組み立てる。
+          # そのとき、組み立て機に元からある openssl@1.1 のリンクが openssl@3 とぶつかり、
+          # 部品はそろっても brew が失敗で終わることがあった。先にリンクを外し、
+          # brew の終わり方ではなく、必要な道具がそろったかどうかで判断する。
+          brew unlink openssl@1.1 >/dev/null 2>&1 || true
+          brew install ldid make dpkg xz || echo "brew install が失敗で終わったので、必要な道具がそろったかを確かめます"
+          gnubin="$(brew --prefix make)/libexec/gnubin"
+          for tool in ldid dpkg-deb xz; do
+            command -v "$tool" >/dev/null || { echo "$tool がありません" >&2; exit 1; }
+          done
+          test -x "$gnubin/make" || { echo "GNU make がありません" >&2; exit 1; }
+          echo "$gnubin" >> "$GITHUB_PATH"
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
       - name: ビルド
         working-directory: tweak
