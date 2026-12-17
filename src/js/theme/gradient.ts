@@ -170,15 +170,14 @@ export function installGradient() {
     const withImage = isObject(theme) && imageActive({ preset: String(theme.preset ?? "nexcord"), images: Array.isArray(theme.images) ? theme.images as string[] : [], activeImage: String(theme.activeImage ?? "") });
     if (!settings.gradient || withImage) {
         const preset = isObject(theme) && typeof theme.preset === "string" ? theme.preset : "nexcord";
+        // 前に Nexcord がグラデーションを入れていたら、Discord の既定に戻す（Discord のアカウントに残らないように）
+        if (getSettings().gradientApplied) resetWhenReady();
         if (preset !== "discord") {
-            // Nexcord の単色・写真：Discord のグラデーションは読むところで「なし」に見せる
+            // Nexcord の単色・写真：Discord のグラデーション（アカウントのアプリテーマなど）は、読むところで「なし」に見せる
             suppressDiscord = true;
             gradientState.status = withImage ? "写真を使うので、Discord のグラデーションを止めています" : "単色なので、Discord のグラデーションを止めています";
             watchGradientModules();
-            return;
         }
-        // Discord 標準に戻したとき：前に Nexcord がグラデーションを入れていたら、Discord の既定に戻す
-        if (getSettings().gradientApplied) resetWhenReady();
         return;
     }
     activeColors = gradientColorsFor(settings);
