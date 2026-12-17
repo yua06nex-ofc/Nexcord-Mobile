@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -19,7 +19,7 @@ import { tracked } from "../metro/hook";
 import { blend, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, TOKEN_MAP } from "./colors";
 import { EXTRA_DEFAULTS, type ExtraSettings, imageActive, pickExtras, translucent } from "./extras";
 import { installFont, installRotation, themeRuntimeState } from "./runtime";
-import { GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
+import { discordGradientSuppressed, GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
 
 /** グラデーション中は、背景の色を置き換えない（Discord が背景を透かしてグラデーションを見せるため） */
 const BACKGROUND_KEYS = new Set<keyof Palette>(["bg0", "bg1", "bg2", "bg3", "bg4", "float", "input", "hover"]);
@@ -162,7 +162,8 @@ function patchResolver(holder: Record<string, any>, where: string) {
         }
         const key = name ? TOKEN_MAP[name] : undefined;
         if (!key) return byLook(name, result);
-        if (BACKGROUND_KEYS.has(key) && isObject(args[2]) && args[2].gradient) return undefined;
+        // Discord のグラデーション中は背景を透かす。ただし Nexcord の単色・写真のときは Discord のグラデーションを止めているので、Nexcord の色で塗る
+        if (BACKGROUND_KEYS.has(key) && isObject(args[2]) && args[2].gradient && !discordGradientSuppressed()) return undefined;
         themeState.replaced++;
         if (!themeState.hits.has(name!)) themeState.hits.add(name!);
         return palette[key];
@@ -196,11 +197,27 @@ function byLook(name: string | undefined, result: unknown): string | undefined {
     return out;
 }
 
-/** Nexcord の設定画面の色（テーマに合わせる。Discord の色のままなら Nexcord の紺） */
+/**
+ * Nexcord の設定画面の色。地は灰色（ほんの少しだけテーマの色を混ぜる）、選んでいるものはアクセントを淡くした色。
+ * Discord の色のままのときは Discord の青紫を使う
+ */
 export function panelColors() {
     const p = solidPalette();
-    if (!p) return { base: "#0f1530", card: "#18203f", border: "#26305a", accent: "#6f86ff", text: "#f2f3f5", muted: "#a3abc8", danger: "#f0475a" };
-    return { base: p.bg1, card: p.bg3, border: blend(p.bg4, "#ffffff", 0.06), accent: p.accent, text: "#f2f3f5", muted: blend("#f2f3f5", p.bg2, 0.38), danger: "#f0475a" };
+    const accent = p ? p.accent : "#5865f2";
+    const tint = p ? p.bg1 : "#1e1f22";
+    const sel = blend(accent, "#f5f3ef", 0.52);
+    return {
+        base: blend("#121315", tint, 0.1),
+        card: blend("#1b1c1f", tint, 0.1),
+        tile: blend("#232427", tint, 0.08),
+        border: blend("#36373b", tint, 0.06),
+        accent,
+        sel,
+        onSel: blend("#17141a", accent, 0.1),
+        text: "#f5f3ef",
+        muted: "#a6a7ae",
+        danger: "#f0475a"
+    };
 }
 
 /** resolveSemanticColor を持つオブジェクトを、export の中から探す */

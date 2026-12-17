@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -125,6 +125,8 @@ NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, NS
         @"loadPath": path ?: @"",
         @"showDiagnostics": @(diagnosticsReason != nil),
         @"diagnosticsReason": diagnosticsReason ?: @"",
+        // Nexcord で選んだアプリのアイコン（Discord の画面で選び直すと空になる）
+        @"appIcon": NXChosenAppIcon(),
         // JS から頼める操作（Commands.m）
         @"commands": @[@"reload", @"menu", @"pickImage", @"shareFile", @"deleteBackground", @"setAppIcon", @"trimMemory", @"memoryUsage", @"setShortcuts", @"takeShortcut", @"powerState", @"setFrameCap"],
     };

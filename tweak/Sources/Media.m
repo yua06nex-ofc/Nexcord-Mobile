@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -10,6 +10,7 @@
 
 #import <UIKit/UIKit.h>
 #import <PhotosUI/PhotosUI.h>
+#import <objc/runtime.h>
 #import "Nexcord.h"
 
 static const CGFloat kBackgroundMaxSide = 2560;
@@ -207,6 +208,101 @@ static void DeleteBackground(NSString *requestId, NSString *name) {
     Reply(requestId, ok ? @{@"ok": @YES} : @{@"ok": @NO, @"error": error.localizedDescription ?: @"消せませんでした"});
 }
 
+// ---- アプリのアイコン ----
+// Discord は起動のたびに、自分の設定（アカウントの「アプリのアイコン」）のアイコンへ戻そうとする。
+// そのままだと Nexcord で選んだアイコンが戻されるので、Nexcord で選んでいる間は：
+//   ・Discord が前と同じアイコンを頼んできたら（起動のときの戻し）、替えずに「替えた」と返す
+//   ・Discord の画面で別のアイコンを選んだら（使う人が選び直した）、Nexcord の選択をやめて Discord に従う
+//   ・Discord が今のアイコンを読むときは、Discord が最後に頼んだものを見せる（戻しを繰り返させない）
+
+/** Nexcord で選んだアイコン（NexcordAlt-… か、最初のアイコンなら primary）。Nexcord で選んでいなければ無い */
+static NSString *const kChosenIconKey = @"nexcord.appIcon.chosen";
+/** Discord が最後に頼んだアイコン（最初のアイコンなら空の文字） */
+static NSString *const kDiscordIconKey = @"nexcord.appIcon.discord";
+
+typedef void (*SetIconIMP)(id, SEL, NSString *, void (^)(NSError *));
+typedef NSString *(*IconNameIMP)(id, SEL);
+static SetIconIMP gSetIcon;
+static IconNameIMP gIconName;
+static BOOL gOwnIconCall;
+
+static NSString *ChosenIcon(void) {
+    NSString *chosen = [[NSUserDefaults standardUserDefaults] stringForKey:kChosenIconKey];
+    return chosen.length ? chosen : nil;
+}
+
+NSString *NXChosenAppIcon(void) {
+    return ChosenIcon() ?: @"";
+}
+
+/** 本当に今のアイコン（Discord に見せる前の値） */
+static NSString *RealIconName(UIApplication *app) {
+    return gIconName ? gIconName(app, @selector(alternateIconName)) : app.alternateIconName;
+}
+
+static void InstallIconGuard(void) {
+    Class cls = [UIApplication class];
+    Method setMethod = class_getInstanceMethod(cls, @selector(setAlternateIconName:completionHandler:));
+    Method nameMethod = class_getInstanceMethod(cls, @selector(alternateIconName));
+    if (!setMethod || !nameMethod) {
+        NXStatusSet(@"appIcon", @"no-methods");
+        return;
+    }
+    gSetIcon = (SetIconIMP)method_getImplementation(setMethod);
+    gIconName = (IconNameIMP)method_getImplementation(nameMethod);
+
+    method_setImplementation(setMethod, imp_implementationWithBlock(^(UIApplication *app, NSString *name, void (^done)(NSError *)) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (gOwnIconCall || !ChosenIcon()) {
+            if (!gOwnIconCall) [defaults setObject:(name ?: @"") forKey:kDiscordIconKey];
+            gSetIcon(app, @selector(setAlternateIconName:completionHandler:), name, done);
+            return;
+        }
+        NSString *requested = name ?: @"";
+        NSString *previous = [defaults stringForKey:kDiscordIconKey];
+        if (!previous || [previous isEqualToString:requested]) {
+            // 起動のときの戻し：替えない
+            [defaults setObject:requested forKey:kDiscordIconKey];
+            NXStatusSet(@"appIcon", [NSString stringWithFormat:@"kept (Discord asked %@)", requested.length ? requested : @"primary"]);
+            if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(nil); });
+            return;
+        }
+        // Discord の画面で選び直した：Discord に従う
+        [defaults removeObjectForKey:kChosenIconKey];
+        [defaults setObject:requested forKey:kDiscordIconKey];
+        NXStatusSet(@"appIcon", @"discord");
+        gSetIcon(app, @selector(setAlternateIconName:completionHandler:), name, done);
+    }));
+    method_setImplementation(nameMethod, imp_implementationWithBlock(^NSString *(UIApplication *app) {
+        if (!ChosenIcon()) return gIconName(app, @selector(alternateIconName));
+        NSString *previous = [[NSUserDefaults standardUserDefaults] stringForKey:kDiscordIconKey];
+        return previous.length ? previous : nil;
+    }));
+    NXStatusSet(@"appIcon", ChosenIcon() ? [NSString stringWithFormat:@"guard %@", ChosenIcon()] : @"guard");
+}
+
+/** Nexcord で選んだアイコンが、知らないうちに替わっていたら戻す（起動のあと 1 回） */
+static void RestoreChosenIcon(void) {
+    NSString *chosen = ChosenIcon();
+    UIApplication *app = [UIApplication sharedApplication];
+    if (!chosen || !app.supportsAlternateIcons || !gSetIcon) return;
+    NSString *wanted = [chosen isEqualToString:@"primary"] ? nil : chosen;
+    NSString *real = RealIconName(app);
+    if ((wanted == nil && real == nil) || [wanted isEqualToString:real]) return;
+    gOwnIconCall = YES;
+    gSetIcon(app, @selector(setAlternateIconName:completionHandler:), wanted, ^(NSError *error) {
+        NXStatusSet(@"appIcon", error ? @"restore-failed" : @"restored");
+    });
+    gOwnIconCall = NO;
+}
+
+void NXMediaBegin(void) {
+    InstallIconGuard();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) RestoreChosenIcon();
+    });
+}
+
 static void SetAppIcon(NSString *requestId, NSString *name) {
     UIApplication *app = [UIApplication sharedApplication];
     if (!app.supportsAlternateIcons) {
@@ -218,9 +314,21 @@ static void SetAppIcon(NSString *requestId, NSString *name) {
         ReplyError(requestId, @"知らないアイコンです");
         return;
     }
-    [app setAlternateIconName:(name.length ? name : nil) completionHandler:^(NSError *error) {
+    NSString *wanted = name.length ? name : nil;
+    void (^finish)(NSError *) = ^(NSError *error) {
+        if (!error) [[NSUserDefaults standardUserDefaults] setObject:(wanted ?: @"primary") forKey:kChosenIconKey];
         Reply(requestId, error ? @{@"ok": @NO, @"error": error.localizedDescription ?: @"切り替えられませんでした"} : @{@"ok": @YES});
-    }];
+    };
+    // 同じアイコンなら iOS は何もしないので、選んだことだけを残す
+    NSString *real = RealIconName(app);
+    if ((wanted == nil && real == nil) || [wanted isEqualToString:real]) {
+        finish(nil);
+        return;
+    }
+    gOwnIconCall = YES;
+    if (gSetIcon) gSetIcon(app, @selector(setAlternateIconName:completionHandler:), wanted, finish);
+    else [app setAlternateIconName:wanted completionHandler:finish];
+    gOwnIconCall = NO;
 }
 
 BOOL NXHandleMediaCommand(NSString *action, NSDictionary *command) {

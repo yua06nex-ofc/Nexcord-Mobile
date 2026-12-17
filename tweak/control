@@ -1,9 +1,9 @@
 Package: io.github.yua06nex-ofc.nexcordtweak
 Name: NexcordTweak
-Version: 0.0.16
+Version: 0.0.17
 Architecture: iphoneos-arm64
 Description: Nexcord Mobile の iOS 側の部品（nexcord.js を Discord に読み込ませる）
-Maintainer: Nexus Inc. NEX
-Author: Nexus Inc. NEX
+Maintainer: Axiethic Ltd NEX
+Author: Axiethic Ltd NEX
 Section: Tweaks
 Depends: mobilesubstrate (>= 0.9.5000)

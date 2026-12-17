@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Windows 版 src/equicordplugins/mireiAI.desktop/settings.ts の移植。
@@ -75,7 +75,7 @@ export const settings = definePluginSettings({
     showBanner: {
         type: "boolean",
         label: "チャット欄に Mirei AI のバーを出す",
-        description: "入力欄のすぐ上に、Windows 版と同じ「未読を要約・3行でまとめる・返信を下書き・質問する」のバーを出します。キーボードを開いている間は隠れます。表示がおかしいときはオフにしてください",
+        description: "入力欄の中（文字の欄のすぐ下）に、Windows 版と同じ「未読を要約・3行でまとめる・返信を下書き・質問する」のバーを出します。入力欄の中に入れられない版では、入力欄の上に浮かべます。表示がおかしいときはオフにしてください",
         default: true
     },
     showChatButton: {

@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -74,6 +74,10 @@ void NXCommandsBegin(void);
 UIViewController *NXTopViewController(void);
 /** 写真を選ぶ・ファイルを共有する・背景の写真を消す（Media.m）。その操作なら YES */
 BOOL NXHandleMediaCommand(NSString *action, NSDictionary *command);
+/** アプリのアイコンを Discord に戻されないようにする。起動時に 1 回呼ぶ */
+void NXMediaBegin(void);
+/** Nexcord で選んだアイコン（NexcordAlt-… か primary）。選んでいなければ空 */
+NSString *NXChosenAppIcon(void);
 
 // 軽量モードのメモリ（Memory.m）
 /** アプリがいま使っているメモリ（iOS が数える phys_footprint）。測れなければ 0 */

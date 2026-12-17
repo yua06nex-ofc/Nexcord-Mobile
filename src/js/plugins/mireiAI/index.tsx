@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Windows 版 src/equicordplugins/mireiAI.desktop（Mirei AI for Nexcord）の移植。
@@ -33,7 +33,7 @@ export default definePlugin({
     Page: MireiPage,
     start() {
         watchChatInput();
-        // バーは入力欄の中ではなく、画面の上の層（MireiLayer）で入力欄のすぐ上に出す
+        // バーは入力欄の中に入れる（chatInput.ts）。入れられない版と、開いたあとの Mirei のシートは、画面の上の層（MireiLayer）に出す
         setMireiActive(true);
         removeLayer = addOverlayLayer("MireiAI", MireiLayer);
     },

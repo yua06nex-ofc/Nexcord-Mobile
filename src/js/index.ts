@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -18,6 +18,7 @@ import { collectDiagnostics, collectSettingsDetails, showDiagnostics } from "./d
 import { t } from "./i18n";
 import { log, recentLogs } from "./logger";
 import * as metro from "./metro";
+import { adoptSavedAppIcon } from "./native/appIcon";
 import { registerBridge } from "./native/bridge";
 import { handleNativeResult } from "./native/commands";
 import { emitNativeEvent } from "./native/events";
@@ -47,6 +48,11 @@ const DIAGNOSTICS_DELAY_MS = 4000;
 
 function afterMain(native: NativeInfo | undefined) {
     log("info", `Discord の準備ができました（モジュール ${metro.getRegistry()?.size ?? 0} 個）`);
+    // 古い tweak で選んだアプリのアイコンを、新しい tweak に覚えさせる（tweak の返事が届くようになってから）
+    const later = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown; }).setTimeout;
+    later?.(() => {
+        try { adoptSavedAppIcon(); } catch (err) { log("warn", "アプリのアイコンを引き継げませんでした", err); }
+    }, 3000);
     if (!native?.showDiagnostics) return;
     // 更新のたびに出すかは設定で切り替えられる。復旧メニューから頼まれたときは必ず出す
     if (native.diagnosticsReason === "updated" && !getSettings().showDiagnosticsOnUpdate) return;

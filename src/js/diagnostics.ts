@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -21,9 +21,10 @@ import { navigatorReport } from "./plugins/nexcordNavigator";
 import { noPromosState } from "./plugins/nexcordNoPromos";
 
 function chatInputReport() {
-    const { wrapped, mounted } = chatInputState;
+    const { wrapped, mounted, placement, rootType } = chatInputState;
+    const where = placement === "inside" ? "入力欄の中" : placement === "outside" ? `入力欄の上に浮かべる（いちばん外が ${rootType || "不明"} のため）` : "まだ描かれていない";
     return wrapped.length
-        ? `入力欄に合わせて出す（包んだ部品 ${wrapped.join(", ")} / いま出ている入力欄 ${mounted}）`
+        ? `入力欄に合わせて出す（包んだ部品 ${wrapped.join(", ")} / いま出ている入力欄 ${mounted} / バーの場所 ${where}）`
         : "入力欄の部品が見つからないので、チャンネルを開いている間に出す";
 }
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";

@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { PRESETS } from "../src/js/theme/colors";
-import { backgroundMode, DISCORD_COLORS, gradientBands, modePatch, themeColors, themeName } from "../src/js/ui/customizeModel";
+import { backgroundMode, DISCORD_COLORS, gradientBands, modePatch, themeColors, themeName, visibleKeys } from "../src/js/ui/customizeModel";
 
 test("テーマの色", () => {
     assert.deepEqual(themeColors({ preset: "discord", customBase: "", customAccent: "" }), DISCORD_COLORS);
@@ -20,7 +20,16 @@ test("テーマの色", () => {
     assert.deepEqual(themeColors({ preset: "知らない", customBase: "", customAccent: "" }), { base: PRESETS.nexcord.base, accent: PRESETS.nexcord.accent });
     assert.equal(themeName("discord"), "Discord 標準");
     assert.equal(themeName("custom"), "カスタム");
-    assert.equal(themeName("sakura"), PRESETS.sakura.label);
+    assert.equal(themeName("sakura"), "さくら", "名前は Nexcord-Settings-Kit の言い方");
+    assert.equal(themeName("知らない"), "Nexcord");
+});
+
+test("たたんだ一覧に出すもの", () => {
+    const keys = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+    assert.deepEqual(visibleKeys(keys, false, "b"), ["a", "b", "c", "d", "e", "f"], "最初の 6 個");
+    assert.deepEqual(visibleKeys(keys, false, "h"), ["a", "b", "c", "d", "e", "f", "h"], "選んでいるものが後ろなら足す");
+    assert.deepEqual(visibleKeys(keys, true, "b"), [...keys], "開いていれば全部");
+    assert.deepEqual(visibleKeys(keys, false, "ない"), ["a", "b", "c", "d", "e", "f"]);
 });
 
 test("背景の種類", () => {

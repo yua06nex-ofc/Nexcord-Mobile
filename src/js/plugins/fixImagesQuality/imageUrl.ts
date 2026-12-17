@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Windows 版 src/plugins/fixImagesQuality（Vencord, GPL-3.0-or-later）の、画像の URL を作り直す処理。

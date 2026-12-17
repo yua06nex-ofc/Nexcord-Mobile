@@ -1,14 +1,32 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// Nexcord の画面の色。選んだテーマに合わせて、SettingsPanel が描くたびに塗り直す（Discord の色のままなら Nexcord の紺）。
+// Nexcord の画面の色。落ち着いた灰色の地に、選んだテーマのアクセントを淡くした「選んでいる色」を合わせる
+// （Nexcord-Settings-Kit の見本と同じ組み立て）。SettingsPanel が描くたびに、選んだテーマで塗り直す。
 // プラグインの画面からも使うので、SettingsPanel とは別のファイルに置く（読み込みが輪にならないように）。
-// base はテーマの bg1（Discord の設定の画面の地の色）、card は bg3（設定の行のまとまりの色）と同じ段差にしてある。
 
-export const COLORS = { base: "#0f1530", card: "#18203f", border: "#26305a", accent: "#6f86ff", text: "#f2f3f5", muted: "#a3abc8", danger: "#f0475a" };
+export const COLORS = {
+    /** 画面の地 */
+    base: "#121315",
+    /** まとまり（カード）の地 */
+    card: "#1b1c1f",
+    /** 選択肢のタイルの地 */
+    tile: "#222326",
+    /** 枠の線 */
+    border: "#343539",
+    /** テーマのアクセントの色（プラグインの画面で使う、はっきりした色） */
+    accent: "#6f86ff",
+    /** 選んでいるものの色（アクセントを淡くしたもの。設定の画面で使う） */
+    sel: "#c9d0ff",
+    /** sel の上に置く文字の色 */
+    onSel: "#1d1f2a",
+    text: "#f5f3ef",
+    muted: "#a6a7ae",
+    danger: "#f0475a"
+};
 
 export type PanelColors = typeof COLORS;
 

@@ -1,5 +1,5 @@
 # Nexcord Mobile, the iOS version of Nexcord
-# Copyright (c) 2026 Nexus Inc. NEX
+# Copyright (c) 2026 Axiethic Ltd NEX
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 TARGET := iphone:clang:latest:15.0

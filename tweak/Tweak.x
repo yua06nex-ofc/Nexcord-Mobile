@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -198,6 +198,7 @@ static NSData *BuildScript(NSString *path) {
     NXLog(@"NexcordTweak %s を読み込みました（%@）", NX_VERSION, [NSBundle mainBundle].bundleIdentifier);
     NXCommandsBegin();
     NXDeviceBegin();
+    NXMediaBegin();
 
     BOOL hooked = NO;
     if (NSClassFromString(@"RCTInstance") && class_getInstanceMethod(NSClassFromString(@"RCTInstance"), @selector(_loadScriptFromSource:))) {

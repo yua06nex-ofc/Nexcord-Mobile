@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Windows 版 src/nexcord/customize/data.ts（Nexcord, GPL-3.0-or-later）の移植。
@@ -8,7 +8,7 @@
 
 // カスタマイズの画面で使う、画面に依存しない計算（いまの色・背景の種類・プレビューのグラデーション）。
 
-import { blend, isHexColor, PRESETS, type PresetName } from "../theme/colors";
+import { blend, type GradientPresetName, isHexColor, PRESETS, type PresetName } from "../theme/colors";
 import { imageActive } from "../theme/extras";
 
 export type CustomizeTab = "theme" | "background" | "type" | "icon";
@@ -36,11 +36,32 @@ export function themeColors(theme: ColorChoice) {
     return { base: preset.base, accent: preset.accent };
 }
 
-/** テーマの名前（Windows 版の themeName と同じ言い方） */
+/** テーマの名前（Nexcord-Settings-Kit の言い方）。並びもキットと同じ */
+export const THEME_LABELS: Record<PresetName, string> = {
+    sakura: "さくら", midnight: "ミッドナイト", forest: "フォレスト", sunset: "サンセット", ocean: "オーシャン",
+    lavender: "ラベンダー", nexcord: "Nexcord", mono: "モノクロ", aurora: "オーロラ"
+};
+
+/** グラデーションの名前（キットの言い方）。並びもキットと同じ */
+export const GRADIENT_LABELS: Record<GradientPresetName, string> = {
+    sakura: "さくら", twilight: "トワイライト", mint: "ミント", ocean: "オーシャン", peach: "ピーチ", aurora: "オーロラ",
+    lavender: "ラベンダー", night: "ナイト", lemon: "レモン", berry: "ベリー", forest: "フォレスト", sunset: "サンセット",
+    cotton: "コットンキャンディ", fire: "ファイア", neon: "ネオン", rainbow: "レインボー"
+};
+
+/** テーマの名前 */
 export function themeName(preset: string) {
     if (preset === "discord") return "Discord 標準";
     if (preset === "custom") return "カスタム";
-    return PRESETS[preset as PresetName]?.label ?? PRESETS.nexcord.label;
+    return THEME_LABELS[preset as PresetName] ?? THEME_LABELS.nexcord;
+}
+
+/** 一覧をたたんでいるとき、最初の count 個と、選んでいるもの */
+export function visibleKeys<T extends string>(keys: readonly T[], open: boolean, current: string, count = 6): T[] {
+    if (open) return [...keys];
+    const head = keys.slice(0, count);
+    const picked = keys.find(key => key === current);
+    return picked && !head.includes(picked) ? [...head, picked] : head;
 }
 
 /** いま実際に使っている背景の種類（写真は、テーマが Discord 標準でなく、写真を選んでいるときだけ） */
@@ -60,7 +81,7 @@ export function modePatch(mode: BackgroundMode, theme: { images: string[]; activ
 }
 
 /**
- * プレビューの背景のグラデーションを、細い帯で描くための色と向き。
+ * グラデーションを細い帯で描くための色と向き（react-native-svg がない版で使う）。
  * 角度は CSS と同じ（0 が上へ、90 が右へ、180 が下へ）。斜めは近いほうの縦か横にまとめる。
  */
 export function gradientBands(colors: readonly string[], angle: number, count = 24) {

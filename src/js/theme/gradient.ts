@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -62,6 +62,12 @@ export const gradientState = {
 
 /** いま使うグラデーションの色（オフなら null） */
 let activeColors: string[] | null = null;
+/**
+ * Nexcord のテーマ（単色・写真）を使っている間は、Discord 自身のグラデーションテーマ（アカウントの「アプリテーマ」）を
+ * この iPhone の画面の中だけで止める。止めないと、Discord のオーロラなどが Nexcord の色や写真の上にかぶさる。
+ * アカウントの設定は変えない（Discord の操作は流さず、読むところだけを「グラデーションなし」に見せる）。
+ */
+let suppressDiscord = false;
 let activeAngle = 135;
 let borrowed: Preset | undefined;
 let redispatch: (() => void) | undefined;
@@ -119,6 +125,11 @@ export function gradientActive() {
     return !!activeColors;
 }
 
+/** Discord のグラデーションを画面の中で止めているか */
+export function discordGradientSuppressed() {
+    return suppressDiscord;
+}
+
 export function noteGradientContext(context: unknown) {
     if (gradientState.contextSample || !isObject(context) || !context.gradient) return;
     gradientState.contextSample = describeDeep(context.gradient, 2).slice(0, 300);
@@ -158,7 +169,15 @@ export function installGradient() {
     const theme = getSettings().theme as Record<string, unknown> | undefined;
     const withImage = isObject(theme) && imageActive({ preset: String(theme.preset ?? "nexcord"), images: Array.isArray(theme.images) ? theme.images as string[] : [], activeImage: String(theme.activeImage ?? "") });
     if (!settings.gradient || withImage) {
-        // 前に Nexcord がグラデーションを入れていたら、Discord の既定に戻す
+        const preset = isObject(theme) && typeof theme.preset === "string" ? theme.preset : "nexcord";
+        if (preset !== "discord") {
+            // Nexcord の単色・写真：Discord のグラデーションは読むところで「なし」に見せる
+            suppressDiscord = true;
+            gradientState.status = withImage ? "写真を使うので、Discord のグラデーションを止めています" : "単色なので、Discord のグラデーションを止めています";
+            watchGradientModules();
+            return;
+        }
+        // Discord 標準に戻したとき：前に Nexcord がグラデーションを入れていたら、Discord の既定に戻す
         if (getSettings().gradientApplied) resetWhenReady();
         return;
     }
@@ -447,6 +466,10 @@ function wrapUtils(path: string, exports: Record<string, any>) {
             after(exports, key, (args, result) => {
                 if (isBackgroundHook) {
                     noteBackground(isObject(result));
+                    if (suppressDiscord) {
+                        if (result != null) gradientState.filled++;
+                        return null;
+                    }
                     // ④ Discord が背景のグラデーションを無しにしても、Nexcord のものを返す
                     if (result == null && activeColors && borrowed && gradientState.dispatched > 0) {
                         gradientState.filled++;
@@ -485,6 +508,7 @@ function wrapStore(store: Record<string, any>) {
         instead(store, "gradientPreset", (args, original) => {
             const result = original(...args);
             if (bypass) return result;
+            if (suppressDiscord) return null;
             record("Store.gradientPreset", args, isObject(result) ? { id: result.id, angle: result.angle } : result, undefined);
             if (!activeColors || !borrowed) return result;
             // Discord が別のもの（または無し）に戻していたら、借りたプリセットを返し、もう一度流す
@@ -497,6 +521,7 @@ function wrapStore(store: Record<string, any>) {
     }
     if (typeof store.getLinearGradient === "function") {
         after(store, "getLinearGradient", (args, result) => {
+            if (suppressDiscord && !bypass) return null;
             const replaced = replaceGradientValue("getLinearGradient", args, result);
             record("Store.getLinearGradient", args, result, replaced);
             return replaced;

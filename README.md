@@ -1,6 +1,6 @@
 # Nexcord Mobile
 
-Nexus Inc. NEX が開発する、日本語ファーストの Discord クライアント Mod [Nexcord](https://github.com/yjpwk/Nexcord) の iOS 版です。
+Axiethic Ltd NEX が開発する、日本語ファーストの Discord クライアント Mod [Nexcord](https://github.com/yjpwk/Nexcord) の iOS 版です。
 
 > **開発中です。** まだ動く版はありません。
 

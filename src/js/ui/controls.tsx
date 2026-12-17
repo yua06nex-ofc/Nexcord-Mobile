@@ -1,14 +1,16 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// 設定の画面で使う小さな部品（Nexcord の設定・プラグインの設定・テーマの画面で共通）。
-// 見た目は iOS の設定アプリに寄せる：小さな見出し、角の丸いまとまり、行の間は細い線（左を少しあける）。
+// 設定の画面で使う小さな部品（Nexcord の設定・プラグインの設定・カスタマイズの画面で共通）。
+// 見た目は Nexcord-Settings-Kit の見本に合わせる：灰色の地に細い枠のまとまり、選んでいるものは淡いアクセントの色、
+// アイコンはキットの線の絵（icons.tsx）。
 // 動きは React Native の Animated（useNativeDriver）で、短く・控えめに。Animated が見つからなければ動かさずに出す。
 
 import { clampSlider } from "../api/options";
+import { Icon, type IconName, svgParts } from "./icons";
 import { COLORS, tones, withAlpha } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
 
@@ -77,8 +79,9 @@ function TurningChevron(props: { open: boolean; }) {
     React.useEffect(() => {
         try { Animated.timing(turn.current, { toValue: props.open ? 1 : 0, duration: 180, easing: easeOut(), useNativeDriver: true }).start(); } catch { }
     }, [props.open]);
-    const arrow = <Text style={{ color: COLORS.muted, fontSize: 20, lineHeight: 22 }}>›</Text>;
-    if (!Animated?.View || !turn.current) return <Text style={{ color: COLORS.muted, fontSize: 20, lineHeight: 22 }}>{props.open ? "⌄" : "›"}</Text>;
+    void Text;
+    const arrow = <Icon name="chevron" size={15} color={tones().faint} strokeWidth={2} />;
+    if (!Animated?.View || !turn.current) return h(getReactNative().View, { style: { marginLeft: 8, transform: [{ rotate: props.open ? "90deg" : "0deg" }] } }, arrow);
     return h(Animated.View, { style: { marginLeft: 8, transform: [{ rotate: turn.current.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "90deg"] }) }] } }, arrow);
 }
 
@@ -107,9 +110,20 @@ export function Separated(props: { inset?: number; children?: unknown; }) {
         child)));
 }
 
+/** まとまりの見出し（小さな字。右に短い補足） */
+export function SectionTitle(props: { title: string; aside?: string; }) {
+    const { View, Text } = getReactNative();
+    return (
+        <View style={{ flexDirection: "row", alignItems: "flex-end", marginBottom: 8, marginHorizontal: 4 }}>
+            <Text style={{ flex: 1, color: COLORS.muted, fontSize: 13, fontWeight: "600", letterSpacing: 0.1 }}>{props.title}</Text>
+            {props.aside ? <Text numberOfLines={1} style={{ color: tones().faint, fontSize: 12, maxWidth: "50%" }}>{props.aside}</Text> : null}
+        </View>
+    );
+}
+
 /**
  * 行のまとまり。見出しは小さく上に、補足（footer）は下に 1〜2 行。
- * 行と行の間には、左を inset だけあけた細い線を引く。
+ * 細い枠の角の丸い板の上に行を並べ、行と行の間には左を inset だけあけた細い線を引く。
  */
 export function Group(props: { title?: string; aside?: string; footer?: string; inset?: number; children?: unknown; plain?: boolean; }) {
     const { View, Text } = getReactNative();
@@ -117,21 +131,36 @@ export function Group(props: { title?: string; aside?: string; footer?: string; 
     const items = flatten(props.children);
     if (!items.length && !props.title) return null;
     return (
-        <View style={{ marginBottom: 26 }}>
-            {props.title ? (
-                <View style={{ flexDirection: "row", alignItems: "flex-end", marginBottom: 7, marginHorizontal: 16 }}>
-                    <Text style={{ flex: 1, color: COLORS.muted, fontSize: 13, fontWeight: "600", letterSpacing: 0.2 }}>{props.title}</Text>
-                    {props.aside ? <Text style={{ color: t.faint, fontSize: 13 }}>{props.aside}</Text> : null}
-                </View>
-            ) : null}
+        <View style={{ marginBottom: 24 }}>
+            {props.title ? <SectionTitle title={props.title} aside={props.aside} /> : null}
             {items.length ? (
-                <View style={{ backgroundColor: props.plain ? "transparent" : COLORS.card, borderRadius: 12, overflow: "hidden" }}>
+                <View style={props.plain ? null : { backgroundColor: COLORS.card, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, overflow: "hidden" }}>
                     {items.map((child, i) => h(View, { key: i },
                         i ? <View style={{ height: hairline(), marginLeft: props.inset ?? 16, backgroundColor: t.separator }} /> : null,
                         child))}
                 </View>
             ) : null}
-            {props.footer ? <Text style={{ color: t.faint, fontSize: 12, lineHeight: 17, marginTop: 7, marginHorizontal: 16 }}>{props.footer}</Text> : null}
+            {props.footer ? <Text style={{ color: t.faint, fontSize: 12, lineHeight: 18, marginTop: 8, marginHorizontal: 4 }}>{props.footer}</Text> : null}
+        </View>
+    );
+}
+
+/**
+ * 見出しのある板（キットの surface）。title は少し大きな字、meta は右に小さく。
+ * 中身は自由に並べる（行のまとまりではないもの：選択肢のタイル・プレビューなど）
+ */
+export function Surface(props: { title?: string; meta?: unknown; children?: unknown; padding?: number; }) {
+    const { View, Text } = getReactNative();
+    const pad = props.padding ?? 14;
+    return (
+        <View style={{ backgroundColor: COLORS.card, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: pad, marginBottom: 14 }}>
+            {props.title || props.meta ? (
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 11 }}>
+                    {props.title ? <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: "700", letterSpacing: -0.4 }}>{props.title}</Text> : <View />}
+                    {typeof props.meta === "string" ? <Text style={{ color: COLORS.muted, fontSize: 11 }}>{props.meta}</Text> : props.meta ?? null}
+                </View>
+            ) : null}
+            {props.children}
         </View>
     );
 }
@@ -163,24 +192,24 @@ export interface CellProps {
 export function Cell(props: CellProps) {
     const { View, Text, Pressable } = getReactNative();
     const t = tones();
-    const color = props.tone === "danger" ? COLORS.danger : props.tone === "accent" ? COLORS.accent : COLORS.text;
+    const color = props.tone === "danger" ? COLORS.danger : props.tone === "accent" ? COLORS.sel : COLORS.text;
     const body = (
-        <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 16, paddingRight: 14, paddingVertical: props.tall ? 12 : 10, minHeight: props.tall ? 60 : 46, opacity: props.dim ? 0.5 : 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 12, paddingVertical: props.tall ? 12 : 10, minHeight: props.tall ? 62 : 48, opacity: props.dim ? 0.5 : 1 }}>
             {props.icon ? <View style={{ marginRight: 12 }}>{props.icon}</View> : null}
             <View style={{ flex: 1, paddingRight: 10 }}>
                 <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <Text numberOfLines={1} style={{ flexShrink: 1, color, fontSize: 16, fontWeight: props.tall ? "600" : "400" }}>{props.title}</Text>
+                    <Text numberOfLines={1} style={{ flexShrink: 1, color, fontSize: 16, fontWeight: props.tall ? "600" : props.tone ? "600" : "400", letterSpacing: -0.2 }}>{props.title}</Text>
                     {props.badge ? (
-                        <View style={{ marginLeft: 6, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, borderWidth: 1, borderColor: COLORS.danger }}>
+                        <View style={{ marginLeft: 7, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 5, backgroundColor: withAlpha(COLORS.danger, 0.14) }}>
                             <Text style={{ color: COLORS.danger, fontSize: 10, fontWeight: "700" }}>{props.badge}</Text>
                         </View>
                     ) : null}
                 </View>
-                {props.subtitle ? <Text numberOfLines={props.subtitleLines ?? 1} style={{ color: props.warn ? COLORS.danger : COLORS.muted, fontSize: 13, lineHeight: 17, marginTop: 2 }}>{props.subtitle}</Text> : null}
+                {props.subtitle ? <Text numberOfLines={props.subtitleLines ?? 1} style={{ color: props.warn ? COLORS.danger : COLORS.muted, fontSize: 13, lineHeight: 18, marginTop: 2 }}>{props.subtitle}</Text> : null}
             </View>
             {props.value != null ? <Text numberOfLines={1} style={{ color: COLORS.muted, fontSize: 15, maxWidth: "55%", textAlign: "right" }}>{props.value}</Text> : null}
             {props.right ?? null}
-            {props.chevron ? <Text style={{ color: t.faint, fontSize: 20, lineHeight: 22, marginLeft: 8 }}>›</Text> : null}
+            {props.chevron ? <View style={{ marginLeft: 6 }}><Icon name="chevron" size={15} color={t.faint} strokeWidth={2} /></View> : null}
         </View>
     );
     if (!props.onPress && !props.onLongPress) return body;
@@ -192,7 +221,7 @@ export function Cell(props: CellProps) {
 
 export function NexSwitch(props: { value: boolean; onChange: (value: boolean) => void; disabled?: boolean; }) {
     const { Switch } = getReactNative();
-    return <Switch value={props.value} disabled={props.disabled} onValueChange={props.onChange} trackColor={{ true: COLORS.accent }} />;
+    return <Switch value={props.value} disabled={props.disabled} onValueChange={props.onChange} trackColor={{ true: COLORS.sel, false: withAlpha(COLORS.text, 0.16) }} thumbColor="#ffffff" ios_backgroundColor={withAlpha(COLORS.text, 0.16)} />;
 }
 
 /** スイッチの行 */
@@ -205,10 +234,10 @@ export function DisclosureCell(props: { key?: string | number; title: string; su
     const { View, Text, Pressable } = getReactNative();
     const t = tones();
     return h(Pressable, { onPress: props.onToggle, style: ({ pressed }: { pressed: boolean; }) => ({ backgroundColor: pressed ? t.pressed : "transparent" }) },
-        <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 16, paddingRight: 14, paddingVertical: 10, minHeight: 46 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingRight: 12, paddingVertical: 10, minHeight: 48 }}>
             {props.icon ? <View style={{ marginRight: 12 }}>{props.icon}</View> : null}
             <View style={{ flex: 1, paddingRight: 10 }}>
-                <Text style={{ color: COLORS.text, fontSize: 16 }}>{props.title}</Text>
+                <Text style={{ color: COLORS.text, fontSize: 16, letterSpacing: -0.2 }}>{props.title}</Text>
                 {props.subtitle && !props.open ? <Text numberOfLines={1} style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>{props.subtitle}</Text> : null}
             </View>
             <TurningChevron open={props.open} />
@@ -221,43 +250,43 @@ export function DisclosureCell(props: { key?: string | number; title: string; su
 export function PageHeader(props: { title?: string; subtitle?: string; back?: { label: string; onPress: () => void; }; right?: unknown; }) {
     const { View, Text, Pressable } = getReactNative();
     return (
-        <View style={{ marginBottom: 18, paddingHorizontal: 4 }}>
+        <View style={{ marginBottom: 18, paddingHorizontal: 2 }}>
             {props.back || props.right ? (
-                <View style={{ flexDirection: "row", alignItems: "center", minHeight: 32, marginBottom: props.title ? 6 : 0 }}>
-                    {props.back ? h(Pressable, { onPress: props.back.onPress, hitSlop: 12, style: ({ pressed }: { pressed: boolean; }) => ({ opacity: pressed ? 0.5 : 1 }) },
-                        <Text style={{ color: COLORS.accent, fontSize: 17 }}>‹ {props.back.label}</Text>) : null}
+                <View style={{ flexDirection: "row", alignItems: "center", minHeight: 32, marginBottom: props.title ? 8 : 0 }}>
+                    {props.back ? h(Pressable, { onPress: props.back.onPress, hitSlop: 12, accessibilityRole: "button", accessibilityLabel: `${props.back.label} に戻る`, style: ({ pressed }: { pressed: boolean; }) => ({ opacity: pressed ? 0.5 : 1, flexDirection: "row", alignItems: "center", marginLeft: -4 }) },
+                        <Icon name="back" size={20} color={COLORS.muted} strokeWidth={2} />,
+                        <Text style={{ color: COLORS.muted, fontSize: 15, fontWeight: "500", marginLeft: 1 }}>{props.back.label}</Text>) : null}
                     <View style={{ flex: 1 }} />
                     {props.right ?? null}
                 </View>
             ) : null}
-            {props.title ? <Text style={{ color: COLORS.text, fontSize: 30, fontWeight: "700", letterSpacing: -0.3 }}>{props.title}</Text> : null}
-            {props.subtitle ? <Text style={{ color: COLORS.muted, fontSize: 14, lineHeight: 20, marginTop: 4 }}>{props.subtitle}</Text> : null}
+            {props.title ? <Text style={{ color: COLORS.text, fontSize: 30, fontWeight: "800", letterSpacing: -1.2 }}>{props.title}</Text> : null}
+            {props.subtitle ? <Text style={{ color: COLORS.muted, fontSize: 13, lineHeight: 19, marginTop: 4 }}>{props.subtitle}</Text> : null}
         </View>
     );
 }
 
 /** 検索の欄 */
 export function SearchField(props: { value: string; onChange: (value: string) => void; placeholder: string; }) {
-    const { View, Text, TextInput, Pressable } = getReactNative();
+    const { View, TextInput, Pressable } = getReactNative();
     if (!TextInput) return null;
-    const t = tones();
     return (
-        <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: t.field, borderRadius: 10, paddingHorizontal: 10, height: 38, marginBottom: 22 }}>
-            <Glyph name="search" size={16} color={COLORS.muted} />
+        <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: COLORS.tile, borderRadius: 11, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 11, height: 42, marginBottom: 22 }}>
+            <Icon name="search" size={18} color={COLORS.muted} />
             <TextInput
                 value={props.value}
                 onChangeText={props.onChange}
                 placeholder={props.placeholder}
-                placeholderTextColor={COLORS.muted}
+                placeholderTextColor={withAlpha(COLORS.muted, 0.8)}
                 autoCapitalize="none"
                 autoCorrect={false}
                 clearButtonMode="never"
                 returnKeyType="search"
-                style={{ flex: 1, color: COLORS.text, fontSize: 16, marginLeft: 7, paddingVertical: 0 }}
+                style={{ flex: 1, color: COLORS.text, fontSize: 16, marginLeft: 8, paddingVertical: 0 }}
             />
-            {props.value ? h(Pressable, { onPress: () => props.onChange(""), hitSlop: 10 },
-                <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: withAlpha(COLORS.muted, 0.5), alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ color: COLORS.card, fontSize: 13, fontWeight: "700", lineHeight: 15 }}>×</Text>
+            {props.value ? h(Pressable, { onPress: () => props.onChange(""), hitSlop: 10, accessibilityLabel: "検索の言葉を消す" },
+                <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: withAlpha(COLORS.muted, 0.35), alignItems: "center", justifyContent: "center" }}>
+                    <Icon name="close" size={12} color={COLORS.base} strokeWidth={2.4} />
                 </View>) : null}
         </View>
     );
@@ -271,21 +300,73 @@ export function Notice(props: { text: string; }) {
         <Text style={{ color: COLORS.text, fontSize: 14, lineHeight: 20 }}>{props.text}</Text>);
 }
 
-/** アクセントの色の、幅いっぱいのボタン */
-export function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; }) {
+/** 淡いアクセントの、幅いっぱいのボタン */
+export function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; compact?: boolean; }) {
     const { View, Text, Pressable } = getReactNative();
-    return h(Pressable, { onPress: props.onPress, disabled: props.disabled, style: ({ pressed }: { pressed: boolean; }) => ({ opacity: props.disabled ? 0.5 : pressed ? 0.75 : 1 }) },
-        <View style={{ backgroundColor: COLORS.accent, borderRadius: 12, paddingVertical: 13, alignItems: "center" }}>
-            <Text style={{ color: "#ffffff", fontSize: 16, fontWeight: "600" }}>{props.label}</Text>
+    return h(Pressable, { onPress: props.onPress, disabled: props.disabled, accessibilityRole: "button", style: ({ pressed }: { pressed: boolean; }) => ({ opacity: props.disabled ? 0.45 : pressed ? 0.8 : 1 }) },
+        <View style={{ backgroundColor: COLORS.sel, borderRadius: 10, minHeight: props.compact ? 40 : 46, paddingHorizontal: 16, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: COLORS.onSel, fontSize: props.compact ? 14 : 15, fontWeight: "700" }}>{props.label}</Text>
         </View>);
+}
+
+/** 枠だけのボタン（キットの「もどす」「すべて表示」） */
+export function GhostButton(props: { label: string; onPress: () => void; disabled?: boolean; icon?: IconName; compact?: boolean; grow?: boolean; tone?: "danger"; }) {
+    const { View, Text, Pressable } = getReactNative();
+    const color = props.tone === "danger" ? COLORS.danger : COLORS.text;
+    return h(Pressable, { onPress: props.onPress, disabled: props.disabled, accessibilityRole: "button", style: ({ pressed }: { pressed: boolean; }) => ({ flex: props.grow ? 1 : undefined, opacity: props.disabled ? 0.45 : 1, backgroundColor: pressed ? tones().pressed : "transparent", borderRadius: 10 }) },
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: props.compact ? 40 : 44, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: withAlpha(COLORS.text, 0.2) }}>
+            {props.icon ? <View style={{ marginRight: 7 }}><Icon name={props.icon} size={18} color={color} /></View> : null}
+            <Text style={{ color, fontSize: 14, fontWeight: "600" }}>{props.label}</Text>
+        </View>);
+}
+
+/** 区切りのボタン（キットの「単色・グラデーション・写真」） */
+export function Segmented<T extends string>(props: { options: { label: string; value: T; }[]; value: T; onChange: (value: T) => void; }) {
+    const { View, Text, Pressable } = getReactNative();
+    return (
+        <View style={{ flexDirection: "row", padding: 3, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border }}>
+            {props.options.map(option => {
+                const selected = option.value === props.value;
+                return h(Pressable, { key: option.value, onPress: () => props.onChange(option.value), accessibilityRole: "button", accessibilityState: { selected }, style: { flex: 1 } },
+                    <View style={{ minHeight: 38, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: selected ? withAlpha(COLORS.text, 0.16) : "transparent" }}>
+                        <Text style={{ color: selected ? COLORS.text : COLORS.muted, fontSize: 13, fontWeight: selected ? "700" : "500" }}>{option.label}</Text>
+                    </View>);
+            })}
+        </View>
+    );
+}
+
+/** 選んでいる印（淡いアクセントの丸にチェック） */
+export function CheckMark(props: { size?: number; }) {
+    const { View } = getReactNative();
+    const size = props.size ?? 18;
+    return (
+        <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: COLORS.sel, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="check" size={size * 0.72} color={COLORS.onSel} strokeWidth={2.6} />
+        </View>
+    );
 }
 
 // ---- 小さな絵（文字の飾りではなく、線と丸で描く） ----
 
-export type GlyphName = "theme" | "store" | "sparkle" | "reload" | "pulse" | "copy" | "lifebuoy" | "doc" | "info" | "code" | "search" | "photo" | "open" | "type" | "appIcon";
+export type GlyphName = "theme" | "store" | "sparkle" | "reload" | "pulse" | "copy" | "lifebuoy" | "doc" | "info" | "code" | "search" | "photo" | "open" | "type" | "appIcon" | "mirei" | "list";
 
-/** 単色の小さな絵。Discord の設定の一覧（IconComponent）でも使う */
-export function Glyph(props: { name: GlyphName; size?: unknown; color?: unknown; }) {
+/** 昔の名前 → キットのアイコンの名前 */
+const GLYPH_ICONS: Record<GlyphName, IconName> = {
+    theme: "theme", store: "store", sparkle: "mirei", reload: "reload", pulse: "pulse", copy: "copy", lifebuoy: "lifebuoy",
+    doc: "doc", info: "info", code: "code", search: "search", photo: "photo", open: "open", type: "type", appIcon: "icon", mirei: "mirei", list: "list"
+};
+
+/** 単色の小さな絵。Discord の設定の一覧（IconComponent）でも使う。react-native-svg がなければ、線と丸で描く */
+export function Glyph(props: { name: GlyphName; size?: unknown; color?: unknown; active?: boolean; }) {
+    const s = typeof props.size === "number" ? props.size : 22;
+    const col = typeof props.color === "string" ? props.color : COLORS.text;
+    if (svgParts()) return h(Icon, { name: GLYPH_ICONS[props.name], size: s, color: col, active: props.active });
+    return h(LegacyGlyph, props);
+}
+
+/** react-native-svg がないときの、線と丸の絵 */
+function LegacyGlyph(props: { name: GlyphName; size?: unknown; color?: unknown; }) {
     const { View, Text } = getReactNative();
     const s = typeof props.size === "number" ? props.size : 22;
     const col = typeof props.color === "string" ? props.color : COLORS.text;
@@ -362,17 +443,124 @@ export function Glyph(props: { name: GlyphName; size?: unknown; color?: unknown;
     return box(null);
 }
 
-/** 入口の行の頭に置く、アクセントの淡い地の上の絵 */
+/** 入口の行の頭に置く、タイルの上の絵 */
 export function GlyphTile(props: { name: GlyphName; }) {
     const { View } = getReactNative();
     return (
-        <View style={{ width: 34, height: 34, borderRadius: 9, backgroundColor: tones().accentSoft, alignItems: "center", justifyContent: "center" }}>
-            <Glyph name={props.name} size={19} color={COLORS.accent} />
+        <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: COLORS.tile, borderWidth: 1, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" }}>
+            <Glyph name={props.name} size={20} color={COLORS.sel} active />
         </View>
     );
 }
 
 // ---- 値を選ぶ部品 ----
+
+/**
+ * 指でつまんで動かす目盛り（キットの range）。上に名前と値、下に線とつまみ。
+ * 動かしているあいだも onChange を呼ぶ（step で丸めた値が変わったときだけ）
+ */
+export function Slider(props: { label: string; value: number; min: number; max: number; step?: number; unit?: string; format?: (value: number) => string; onChange: (value: number) => void; hint?: string; }) {
+    const React = getReact();
+    const { View, Text, PanResponder } = getReactNative();
+    const step = props.step ?? 1;
+    const width = React.useRef(0);
+    const start = React.useRef(0);
+    const last = React.useRef(props.value);
+    const onChange = React.useRef(props.onChange);
+    onChange.current = props.onChange;
+    const [live, setLive] = React.useState<number | null>(null);
+    const value = live ?? props.value;
+    const range = React.useRef({ min: props.min, max: props.max, step });
+    range.current = { min: props.min, max: props.max, step };
+    const clamp = (v: number) => { const r = range.current; return Math.min(r.max, Math.max(r.min, Math.round(v / r.step) * r.step)); };
+    const at = (x: number) => { const r = range.current; return clamp(r.min + (r.max - r.min) * Math.min(1, Math.max(0, x / (width.current || 1)))); };
+    const move = (x: number) => {
+        const next = at(x);
+        if (next === last.current) return;
+        last.current = next;
+        setLive(next);
+        onChange.current(next);
+    };
+    const responder = React.useRef<any>(null);
+    if (!responder.current && PanResponder) responder.current = PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (e: { nativeEvent: { locationX: number; }; }) => { start.current = e.nativeEvent.locationX; last.current = NaN; move(start.current); },
+        onPanResponderMove: (_e: unknown, g: { dx: number; }) => move(start.current + g.dx),
+        onPanResponderRelease: () => setLive(null),
+        onPanResponderTerminate: () => setLive(null)
+    });
+    const ratio = (value - props.min) / ((props.max - props.min) || 1);
+    const percent = `${Math.round(Math.min(1, Math.max(0, ratio)) * 1000) / 10}%`;
+    return (
+        <View style={{ marginBottom: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 2 }}>
+                <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: "600" }}>{props.label}</Text>
+                <Text style={{ color: COLORS.sel, fontSize: 12, fontFamily: "Menlo" }}>{props.format ? props.format(value) : `${value}${props.unit ?? ""}`}</Text>
+            </View>
+            {props.hint ? <Text style={{ color: tones().faint, fontSize: 12, marginBottom: 2 }}>{props.hint}</Text> : null}
+            {h(View, {
+                ...(responder.current?.panHandlers ?? {}),
+                onLayout: (e: { nativeEvent: { layout: { width: number; }; }; }) => { width.current = e.nativeEvent.layout.width; },
+                accessibilityRole: "adjustable",
+                accessibilityLabel: props.label,
+                accessibilityValue: { min: props.min, max: props.max, now: value },
+                onAccessibilityAction: (e: { nativeEvent: { actionName: string; }; }) => {
+                    const next = clamp(value + (e.nativeEvent.actionName === "increment" ? step : -step));
+                    if (next !== value) props.onChange(next);
+                },
+                accessibilityActions: [{ name: "increment" }, { name: "decrement" }],
+                style: { height: 34, justifyContent: "center" }
+            },
+                <View pointerEvents="none" style={{ height: 4, borderRadius: 2, backgroundColor: withAlpha(COLORS.text, 0.14) }}>
+                    <View style={{ width: percent, height: 4, borderRadius: 2, backgroundColor: COLORS.sel }} />
+                </View>,
+                <View pointerEvents="none" style={{ position: "absolute", left: percent, top: 6, width: 22, height: 22, marginLeft: -11, borderRadius: 11, backgroundColor: "#ffffff", shadowColor: "#000000", shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } }} />)}
+        </View>
+    );
+}
+
+/** たたんだ中身（キットの details）。上に細い線、押すと開く */
+export function Details(props: { title: string; children?: unknown; initiallyOpen?: boolean; }) {
+    const React = getReact();
+    const { View, Text, Pressable } = getReactNative();
+    const [open, setOpen] = React.useState(!!props.initiallyOpen);
+    return (
+        <View style={{ marginTop: 14, borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 4 }}>
+            {h(Pressable, { onPress: () => setOpen(!open), accessibilityRole: "button", accessibilityState: { expanded: open }, style: { flexDirection: "row", alignItems: "center", minHeight: 40 } },
+                <Text style={{ flex: 1, color: COLORS.text, fontSize: 14, fontWeight: "600" }}>{props.title}</Text>,
+                <TurningChevron open={open} />)}
+            <Reveal open={open}><View style={{ paddingTop: 6 }}>{props.children}</View></Reveal>
+        </View>
+    );
+}
+
+/** 小さな説明の文（キットの subtle） */
+export function Subtle(props: { children?: unknown; top?: number; }) {
+    const { Text } = getReactNative();
+    return <Text style={{ color: COLORS.muted, fontSize: 12, lineHeight: 19, marginTop: props.top ?? 0 }}>{props.children}</Text>;
+}
+
+/** 小さな丸い選択肢（キットの mode より小さいもの。写真の合わせ方など） */
+export function Pills<T extends string>(props: { label?: string; options: { label: string; value: T; }[]; value: T; onChange: (value: T) => void; }) {
+    const { View, Text, Pressable } = getReactNative();
+    return (
+        <View style={{ marginBottom: 14 }}>
+            {props.label ? <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: "600", marginBottom: 8 }}>{props.label}</Text> : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", marginRight: -6 }}>
+                {props.options.map(option => {
+                    const selected = option.value === props.value;
+                    return h(Pressable, { key: option.value, onPress: () => props.onChange(option.value), accessibilityRole: "button", accessibilityState: { selected } },
+                        <View style={{ paddingHorizontal: 12, minHeight: 32, justifyContent: "center", borderRadius: 8, marginRight: 6, marginBottom: 6, borderWidth: 1, borderColor: selected ? COLORS.sel : COLORS.border, backgroundColor: selected ? withAlpha(COLORS.sel, 0.14) : COLORS.tile }}>
+                            <Text style={{ color: selected ? COLORS.sel : COLORS.text, fontSize: 13, fontWeight: selected ? "700" : "500" }}>{option.label}</Text>
+                        </View>);
+                })}
+            </View>
+        </View>
+    );
+}
+
 
 /**
  * 目盛り付きの値（Windows 版のスライダー）。iOS の React Native にはスライダーがないので、

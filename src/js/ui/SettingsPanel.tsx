@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -23,12 +23,13 @@ import { countInitialized, getRegistry } from "../metro";
 import { copyToClipboard } from "../native/modules";
 import { plugins } from "../plugins";
 import { getReact, getReactNative, h } from "./react";
-import { CustomizeSection, reloadDiscord, RELOAD_FAILED } from "./ThemeSection";
+import { COMMIT_BAR_HEIGHT, CommitBar, CustomizeSection, reloadDiscord, RELOAD_FAILED } from "./ThemeSection";
 import type { CustomizeTab } from "./customizeModel";
 import { sendTweakCommand, tweakSupports } from "../native/commands";
 import { PluginOptionList } from "./PluginOptions";
 import { panelColors, themeSettings } from "../theme";
 import { PRESETS, type PresetName } from "../theme/colors";
+import { themeName } from "./customizeModel";
 import { imageActive } from "../theme/extras";
 import { COLORS, tones } from "./panelColors";
 import { buildShelves } from "./storeShelves";
@@ -72,9 +73,8 @@ function byName(a: PluginDef, b: PluginDef) {
 /** 一覧に出す、いまのテーマのあらまし */
 function themeSummary() {
     const t = themeSettings();
-    const name = t.preset === "custom" ? "カスタム" : t.preset === "discord" ? "Discord 標準" : PRESETS[t.preset as PresetName]?.label ?? t.preset;
-    const extra = [t.gradient ? "グラデーション" : "", imageActive(t) ? "背景の写真" : "", t.font ? "フォント" : ""].filter(Boolean).join("・");
-    return extra ? `${name}（${extra}）` : name;
+    const mode = imageActive(t) ? "写真" : t.gradient ? "グラデーション" : "単色";
+    return [themeName(t.preset), mode, t.font ? "フォント" : ""].filter(Boolean).join(" / ");
 }
 
 /** いまのテーマの地の色とアクセントの色 */
@@ -86,13 +86,13 @@ function themeDotColors(): [string, string] {
     return preset ? [preset.base, preset.accent] : [COLORS.base, COLORS.accent];
 }
 
-/** 入口の「テーマ」の頭：いまのテーマの色をそのまま見せる */
+/** 入口の「カスタマイズ」の頭：いまのテーマの地の色の上に、キットのテーマの絵 */
 function ThemeTile() {
     const { View } = getReactNative();
     const [base, accent] = themeDotColors();
     return (
-        <View style={{ width: 34, height: 34, borderRadius: 9, backgroundColor: base, alignItems: "center", justifyContent: "center", borderWidth: 0.5, borderColor: tones().separator }}>
-            <View style={{ width: 13, height: 13, borderRadius: 7, backgroundColor: accent }} />
+        <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: base, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: COLORS.border }}>
+            <Glyph name="theme" size={20} color={accent} active />
         </View>
     );
 }
@@ -217,7 +217,7 @@ function StorePage(props: { nav: Nav; query: string; setQuery: (q: string) => vo
 function ThemePage(props: { nav: Nav; initialTab?: CustomizeTab; onNotice: (text: string) => void; }) {
     return (
         <Stack>
-            <PageHeader back={{ label: props.nav.backLabel, onPress: props.nav.back }} title="カスタマイズ" subtitle="チャットの見た目とアプリアイコンを選べます。Windows 版のカスタマイズと同じ設定です。" />
+            <PageHeader back={{ label: props.nav.backLabel, onPress: props.nav.back }} title="カスタマイズ" subtitle="チャットの見た目とアプリのアイコンを選べます。選んだものはプレビューで確かめてから保存します。" />
             <CustomizeSection onNotice={props.onNotice} initialTab={props.initialTab} />
         </Stack>
     );
@@ -307,8 +307,8 @@ function HomePage(props: {
         <Group inset={62}>
             <Cell tall title="カスタマイズ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme()} />
             <Cell tall title="ストア" subtitle={`${plugins.length} 個のプラグインをジャンル別に`} icon={<GlyphTile name="store" />} chevron onPress={() => props.openStore("")} />
-            {mirei ? <Cell tall title="Mirei AI" subtitle={isEnabled(mirei) ? "開く" : "オフ（押すとオンにできます）"} icon={<GlyphTile name="sparkle" />} chevron onPress={() => nav.open(mirei.name)} /> : null}
-            {pages.map(p => <Cell key={p.name} tall title={PAGE_TITLES[p.name] ?? p.name} subtitle={p.name === "NexcordNavigator" ? "サーバー・チャンネル・DM をまとめて見る" : "開く"} icon={<GlyphTile name="open" />} chevron onPress={() => nav.open(p.name)} />)}
+            {mirei ? <Cell tall title="Mirei AI" subtitle={isEnabled(mirei) ? "開く" : "オフ（押すとオンにできます）"} icon={<GlyphTile name="mirei" />} chevron onPress={() => nav.open(mirei.name)} /> : null}
+            {pages.map(p => <Cell key={p.name} tall title={PAGE_TITLES[p.name] ?? p.name} subtitle={p.name === "NexcordNavigator" ? "サーバー・チャンネル・DM をまとめて見る" : "開く"} icon={<GlyphTile name={p.name === "NexcordNavigator" ? "list" : "open"} />} chevron onPress={() => nav.open(p.name)} />)}
         </Group>
     );
 
@@ -439,6 +439,7 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
     const back = () => setNav(n => ({ page: n.stack[n.stack.length - 1] ?? HOME_PAGE, stack: n.stack.slice(0, -1), dir: "left" }));
     const navApi: Nav = { open, back, backLabel: pageTitle(nav.stack[nav.stack.length - 1] ?? HOME_PAGE) };
 
+    const onTheme = nav.page === THEME_PAGE;
     const plugin = plugins.find(p => p.name === nav.page);
     let content: unknown;
     if (nav.page === STORE_PAGE) content = <StorePage nav={navApi} query={storeQuery} setQuery={setStoreQuery} />;
@@ -466,12 +467,14 @@ export function SettingsPanel(props: { onClose?: () => void; embedded?: boolean;
                 </View>
             ) : null}
 
-            <ScrollView key={nav.page || "home"} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: props.embedded ? 12 : 4, paddingBottom: 56 }}>
+            <ScrollView key={nav.page || "home"} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: props.embedded ? 12 : 4, paddingBottom: onTheme ? COMMIT_BAR_HEIGHT + 32 : 56 }}>
                 {h(FadeIn, { key: nav.page || "home", from: nav.dir === "none" ? "none" : nav.dir === "right" ? "right" : "left" }, content)}
             </ScrollView>
 
+            {onTheme ? <CommitBar onNotice={setNotice} /> : null}
+
             {notice ? (
-                <View pointerEvents="none" style={{ position: "absolute", left: 16, right: 16, bottom: 28 }}>
+                <View pointerEvents="none" style={{ position: "absolute", left: 16, right: 16, bottom: onTheme ? COMMIT_BAR_HEIGHT + 12 : 28 }}>
                     {h(FadeIn, { key: notice, from: "below", style: { backgroundColor: COLORS.card, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 0.5, borderColor: tones().separator, shadowColor: "#000000", shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } } },
                         <Text style={{ color: COLORS.text, fontSize: 14, lineHeight: 20 }}>{notice}</Text>)}
                 </View>

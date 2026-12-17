@@ -1,6 +1,6 @@
 /*
  * Nexcord Mobile, the iOS version of Nexcord
- * Copyright (c) 2026 Nexus Inc. NEX
+ * Copyright (c) 2026 Axiethic Ltd NEX
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -16,6 +16,8 @@ export interface ReactLike {
     useReducer(reducer: (state: number, action: unknown) => number, initial: number): [number, (action?: unknown) => void];
     useRef<T>(initial: T): { current: T; };
     Fragment: unknown;
+    /** 部品の中身を差し替えた写しを作る（Discord の React にはあるが、試験のにせものにはないこともある） */
+    cloneElement?(element: unknown, props?: unknown, ...children: unknown[]): unknown;
 }
 
 let react: ReactLike | undefined;
