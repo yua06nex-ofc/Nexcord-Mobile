@@ -1,6 +1,6 @@
 {
     "name": "nexcord-mobile",
-    "version": "0.0.31",
+    "version": "0.0.32",
     "private": true,
     "description": "Nexcord の iOS 版（日本語ファーストの Discord クライアント Mod）",
     "license": "GPL-3.0-or-later",

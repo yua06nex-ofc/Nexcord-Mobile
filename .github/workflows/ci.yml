@@ -36,7 +36,10 @@ jobs:
   tweak:
     name: NexcordTweak
     needs: js
-    runs-on: macos-latest
+    # arm64 の Mac（macos-latest）は混んでいて、組み立て機が割り当てられずに取り消されることがあったので、
+    # Intel の Mac を使う。Theos は Intel の Mac でも iPhone 向け（arm64）に組み立てられる。
+    # GitHub の案内では macos-15-intel は 2027 年 8 月まで使える。
+    runs-on: macos-15-intel
     env:
       THEOS: ${{ github.workspace }}/theos
     steps:
