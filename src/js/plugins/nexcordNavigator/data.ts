@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// 整理パネルの中身（ピン留め・未読・最近・DM・サーバー・検索）を組み立てる。
+// 整理パネルの中身（ピン留め・未読・最近・DM・サーバー・フォルダ・検索）を組み立てる。
 // Discord のストアの読み方は stores.ts にまとめ、ここは渡された NavSource だけを見る（テストしやすいように）。
+// フォルダは 3 種類：自動でまとまるフォルダ（メンション・未読・よく使う・通話中・ミュート中）、自分で作るフォルダ
+// （名前・色・絵文字を付け、長押ししてからサーバーを押すと入る）、Discord のフォルダ（そのまま見せる）。
 
 export interface NavChannel {
     id: string;
@@ -39,6 +41,8 @@ export interface NavSource {
     dmName(channel: NavChannel): string;
     dmIcon(channel: NavChannel): string | undefined;
     guildIcon(guild: NavGuild): string | undefined;
+    /** そのサーバーのボイスチャンネルにいる人の数。分からなければ undefined */
+    voiceUsers?(guildId: string): number | undefined;
 }
 
 export type NavKind = "channel" | "dm" | "guild";
@@ -53,6 +57,9 @@ export interface NavItem {
     icon?: string;
     /** 絵がないときに出す字（# や名前の頭文字） */
     glyph: string;
+    /** チャンネルのとき、そのサーバーの名前と絵（どこのチャンネルかを絵で見分けられるように） */
+    parentTitle?: string;
+    parentIcon?: string;
     unread: boolean;
     mentions: number;
     muted: boolean;
@@ -113,7 +120,8 @@ export function channelItem(src: NavSource, channel: NavChannel | undefined): Na
         key: channelKey(channel.id), kind: "channel", id: channel.id, guildId,
         title: channel.name || "チャンネル",
         subtitle: guild ? `${guild.name}${voice ? "・ボイス" : ""}` : voice ? "ボイス" : undefined,
-        icon: undefined, glyph: "#",
+        icon: undefined, glyph: voice ? "🔊" : "#",
+        parentTitle: guild?.name, parentIcon: guild ? safe(() => src.guildIcon(guild), undefined) : undefined,
         unread, mentions, muted: safe(() => src.muted(guildId ?? null, channel.id), false), voice
     };
 }
@@ -195,6 +203,171 @@ export function unreadSummary(src: NavSource) {
     return { unread: items.length, mentions: items.reduce((n, i) => n + i.mentions, 0) };
 }
 
+/** 未読をサーバーごとにまとめたもの。DM は guild なしの組 */
+export interface UnreadGroup { key: string; guild?: NavItem; items: NavItem[]; mentions: number; }
+
+/**
+ * 未読をサーバーごとにまとめる（どこのサーバーの未読かが一目で分かるように）。
+ * メンションのある組を先に、そのあとは DM、サーバーの並び順
+ */
+export function unreadGroups(src: NavSource, limit = Infinity): UnreadGroup[] {
+    const groups = new Map<string, UnreadGroup>();
+    const order: string[] = [];
+    for (const item of unreadItems(src, Infinity)) {
+        const key = item.kind === "dm" ? "dm" : `g:${item.guildId ?? "?"}`;
+        let group = groups.get(key);
+        if (!group) {
+            const guild = item.guildId ? safe(() => src.guild(item.guildId!), undefined) : undefined;
+            group = { key, guild: guild ? guildItem(src, guild) : undefined, items: [], mentions: 0 };
+            groups.set(key, group);
+            order.push(key);
+        }
+        group.items.push(item);
+        group.mentions += item.mentions;
+    }
+    const list = order.map(k => groups.get(k)!);
+    list.sort((a, b) => (b.mentions > 0 ? 1 : 0) - (a.mentions > 0 ? 1 : 0) || (a.key === "dm" ? -1 : b.key === "dm" ? 1 : 0) || order.indexOf(a.key) - order.indexOf(b.key));
+    return list.slice(0, limit);
+}
+
+// ---- フォルダ ----
+
+export type FolderKind = "auto" | "mine" | "discord";
+
+export interface NavFolderView {
+    id: string;
+    kind: FolderKind;
+    name: string;
+    /** 色（#rrggbb） */
+    color: string;
+    /** 絵文字（自分のフォルダ）か、決まった印（自動のフォルダ） */
+    emoji: string;
+    guildIds: string[];
+    /** 自動のフォルダの説明 */
+    hint?: string;
+}
+
+/** 自分で作るフォルダ（設定に保存する形） */
+export interface SavedFolder { id: string; name: string; color: string; emoji: string; guildIds: string[]; }
+
+export const FOLDER_COLORS = ["#f47fb2", "#ff8a65", "#ffca28", "#66bb6a", "#29b6f6", "#7986cb", "#ab47bc", "#8d6e63", "#90a4ae"] as const;
+export const FOLDER_EMOJIS = ["📁", "🎮", "🎵", "📚", "💼", "🎨", "⭐", "🌸", "🔥", "💬", "🛠️", "🍀", "🐾", "🎬", "⚽", "🏫"] as const;
+const MAX_FOLDERS = 24;
+const MAX_FOLDER_NAME = 24;
+
+/** 保存されていたフォルダを読む（おかしな値は捨てる） */
+export function readFolders(value: unknown): SavedFolder[] {
+    if (!Array.isArray(value)) return [];
+    const folders: SavedFolder[] = [];
+    const seen = new Set<string>();
+    for (const v of value) {
+        if (!v || typeof v !== "object") continue;
+        const f = v as Record<string, unknown>;
+        const id = typeof f.id === "string" && /^[a-z0-9-]{1,40}$/.test(f.id) ? f.id : "";
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const guildIds = Array.isArray(f.guildIds) ? [...new Set(f.guildIds.filter((g): g is string => typeof g === "string" && /^\d{5,25}$/.test(g)))].slice(0, 200) : [];
+        folders.push({
+            id,
+            name: typeof f.name === "string" && f.name.trim() ? f.name.trim().slice(0, MAX_FOLDER_NAME) : "フォルダ",
+            color: typeof f.color === "string" && /^#[0-9a-f]{6}$/i.test(f.color) ? f.color.toLowerCase() : FOLDER_COLORS[0],
+            emoji: typeof f.emoji === "string" && f.emoji.length && f.emoji.length <= 8 ? f.emoji : FOLDER_EMOJIS[0],
+            guildIds
+        });
+        if (folders.length >= MAX_FOLDERS) break;
+    }
+    return folders;
+}
+
+/** 新しいフォルダ。名前は「フォルダ 1」「フォルダ 2」…と重ならないように付ける */
+export function newFolder(existing: readonly SavedFolder[], now = Date.now()): SavedFolder {
+    let n = existing.length + 1;
+    const names = new Set(existing.map(f => f.name));
+    while (names.has(`フォルダ ${n}`)) n++;
+    return { id: `f-${now.toString(36)}`, name: `フォルダ ${n}`, color: FOLDER_COLORS[existing.length % FOLDER_COLORS.length], emoji: FOLDER_EMOJIS[0], guildIds: [] };
+}
+
+/** フォルダにサーバーを入れたり出したりする。入れたら true */
+export function toggleGuild(folder: SavedFolder, guildId: string): { folder: SavedFolder; added: boolean; } {
+    const added = !folder.guildIds.includes(guildId);
+    return { folder: { ...folder, guildIds: added ? [...folder.guildIds, guildId] : folder.guildIds.filter(g => g !== guildId) }, added };
+}
+
+export function renameFolder(folder: SavedFolder, name: string): SavedFolder {
+    const trimmed = name.trim().slice(0, MAX_FOLDER_NAME);
+    return trimmed ? { ...folder, name: trimmed } : folder;
+}
+
+/**
+ * 自動でまとまるフォルダ。中身のないものは出さない。
+ * usage は、サーバーを開いた回数（state.ts が数える）
+ */
+export function autoFolders(src: NavSource, usage: Readonly<Record<string, number>> = {}): NavFolderView[] {
+    const guilds = safe(() => src.guilds(), []);
+    const items = guilds.map(g => guildItem(src, g));
+    const folders: NavFolderView[] = [];
+    const add = (id: string, name: string, emoji: string, color: string, hint: string, ids: string[]) => {
+        if (ids.length) folders.push({ id: `auto-${id}`, kind: "auto", name, emoji, color, hint, guildIds: ids });
+    };
+    add("mentions", "メンション", "＠", "#f04747", "自分あてのメッセージがあるサーバー", items.filter(i => i.mentions > 0).sort((a, b) => b.mentions - a.mentions).map(i => i.id));
+    add("unread", "未読", "●", "#f47fb2", "新しいメッセージがあるサーバー（ミュートは除く）", items.filter(i => i.unread && !i.muted).map(i => i.id));
+    const frequent = Object.entries(usage).filter(([id, n]) => n > 0 && guilds.some(g => g.id === id)).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => id);
+    add("frequent", "よく使う", "★", "#ffca28", "よく開くサーバー", frequent);
+    if (src.voiceUsers) {
+        add("voice", "通話中", "🔊", "#43b581", "ボイスチャンネルに人がいるサーバー", items.filter(i => (safe(() => src.voiceUsers!(i.id), 0) ?? 0) > 0).map(i => i.id));
+    }
+    add("muted", "ミュート中", "🔕", "#90a4ae", "通知を切っているサーバー", items.filter(i => i.muted).map(i => i.id));
+    return folders;
+}
+
+/** Discord で作ったフォルダ（2 つ以上入っているもの） */
+export function discordFolders(src: NavSource): NavFolderView[] {
+    const folders: NavFolderView[] = [];
+    for (const folder of safe(() => src.folders(), [])) {
+        const ids = (folder.guildIds ?? []).filter(id => !!safe(() => src.guild(id), undefined));
+        if (folder.id == null || ids.length < 2 && !folder.name) continue;
+        if (!ids.length) continue;
+        folders.push({ id: `discord-${folder.id}`, kind: "discord", name: folder.name || "フォルダ", color: colorOf(folder.color) ?? "#7289da", emoji: "🗂️", guildIds: ids });
+    }
+    return folders;
+}
+
+export function mineFolderViews(saved: readonly SavedFolder[]): NavFolderView[] {
+    return saved.map(f => ({ id: f.id, kind: "mine" as const, name: f.name, color: f.color, emoji: f.emoji, guildIds: [...f.guildIds] }));
+}
+
+/** フォルダの中身（開かずに分かるように、サーバーの絵と未読の数） */
+export function folderContents(src: NavSource, folder: NavFolderView) {
+    const items: NavItem[] = [];
+    for (const id of folder.guildIds) {
+        const guild = safe(() => src.guild(id), undefined);
+        if (guild) items.push(guildItem(src, guild));
+    }
+    return {
+        items,
+        unread: items.filter(i => i.unread && !i.muted).length,
+        mentions: items.reduce((n, i) => n + i.mentions, 0)
+    };
+}
+
+/** サーバーを開いた回数を数える（多すぎるものは少ないほうから消す） */
+export function countUsage(usage: Readonly<Record<string, number>>, guildId: string, max = 60): Record<string, number> {
+    if (!/^\d{5,25}$/.test(guildId)) return { ...usage };
+    const next: Record<string, number> = { ...usage, [guildId]: (usage[guildId] ?? 0) + 1 };
+    const entries = Object.entries(next);
+    if (entries.length <= max) return next;
+    return Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, max));
+}
+
+export function readUsage(value: unknown): Record<string, number> {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const usage: Record<string, number> = {};
+    for (const [id, n] of Object.entries(value as Record<string, unknown>)) {
+        if (/^\d{5,25}$/.test(id) && typeof n === "number" && Number.isFinite(n) && n > 0) usage[id] = Math.min(Math.round(n), 1e6);
+    }
+    return usage;
+}
+
 export interface GuildGroup { key: string; title?: string; color?: string; items: NavItem[]; }
 
 export function colorOf(value: number | null | undefined) {
@@ -253,6 +426,17 @@ export function searchItems(src: NavSource, query: string, limit = 40) {
     }
     found.sort((a, b) => a.score - b.score);
     return found.slice(0, limit).map(f => f.item);
+}
+
+/** 検索の結果を、サーバー・チャンネル・DM の組に分ける（目当てを見つけやすいように） */
+export function searchSections(src: NavSource, query: string, limit = 50) {
+    const results = searchItems(src, query, limit);
+    const sections: { title: string; items: NavItem[]; }[] = [
+        { title: "サーバー", items: results.filter(i => i.kind === "guild") },
+        { title: "チャンネル", items: results.filter(i => i.kind === "channel") },
+        { title: "DM", items: results.filter(i => i.kind === "dm") }
+    ];
+    return sections.filter(s => s.items.length);
 }
 
 /** 最近開いたものの先頭に足す（同じものは前から消す） */

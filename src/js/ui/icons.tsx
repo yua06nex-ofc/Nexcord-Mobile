@@ -6,9 +6,12 @@
 
 // Nexcord の画面のアイコン。Nexcord-Settings-Kit のタブの絵（24 の升目、線は 1.7、角は丸）と、
 // それに合わせて描いたアイコン。Discord に入っている react-native-svg で描く。
-// react-native-svg が見つからないときは、何も描かない四角を置く（画面の形は崩さない）。グラデーションは細い帯で塗る。
+// react-native-svg が見つからないとき（Discord がまだ読み込んでいないときもある）は、同じ絵の白い PNG（iconImages.ts）を
+// Image の tintColor で色付けして出す。v0.0.34 の実機で、Mirei のバーのアイコンが空白になったため。グラデーションは細い帯で塗る。
 
 import { find, isProxyLike } from "../metro";
+import { BOLD_ICONS } from "./iconImageNames";
+import { ICON_IMAGES } from "./iconImages";
 import { gradientBands } from "./customizeModel";
 import { COLORS } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
@@ -119,10 +122,30 @@ const MORE: Record<string, IconDef> = {
 
 const ICONS: Record<string, IconDef> = { ...KIT, ...MORE };
 
+/** アイコンの絵の定義（scripts/icons で PNG の予備を作るときに読む） */
+export const ICON_DEFS: Readonly<Record<string, Readonly<IconDef>>> = ICONS;
+
 export type IconName = keyof typeof KIT | keyof typeof MORE;
 
 export function hasIcon(name: string): name is IconName {
     return name in ICONS;
+}
+
+const imageUris = new Map<string, string>();
+
+/** SVG が使えないときの、アイコンの白い PNG（data: の URI）。なければ undefined */
+export function iconImageUri(name: string, options: { active?: boolean; bold?: boolean; } = {}) {
+    const key = options.active && ICON_IMAGES[`${name}@active`] ? `${name}@active`
+        : options.bold && (BOLD_ICONS as readonly string[]).includes(name) ? `${name}@bold`
+        : name;
+    const data = ICON_IMAGES[key];
+    if (!data) return undefined;
+    let uri = imageUris.get(key);
+    if (!uri) {
+        uri = `data:image/png;base64,${data}`;
+        imageUris.set(key, uri);
+    }
+    return uri;
 }
 
 /** 線の絵（active なら塗りの絵があればそれを使う） */
@@ -132,7 +155,12 @@ export function Icon(props: { name: IconName; size?: number; color?: string; act
     const color = props.color ?? COLORS.text;
     const def = ICONS[props.name];
     const svg = svgParts();
-    if (!svg || !def) return h(View, { style: { width: size, height: size } });
+    if (!svg || !def) {
+        const image = iconImageUri(props.name, { active: !!(props.active && def?.active), bold: (props.strokeWidth ?? 0) >= 2 });
+        const { Image } = getReactNative();
+        if (image && Image) return h(Image, { source: { uri: image }, style: { width: size, height: size, tintColor: color }, resizeMode: "contain", accessibilityIgnoresInvertColors: true });
+        return h(View, { style: { width: size, height: size } });
+    }
     const filled = props.active && def.active;
     return h(svg.Svg, { width: size, height: size, viewBox: "0 0 24 24" },
         ...(filled

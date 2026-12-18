@@ -21,14 +21,14 @@ import { navigatorReport } from "./plugins/nexcordNavigator";
 import { noPromosState } from "./plugins/nexcordNoPromos";
 
 function chatInputReport() {
-    const { wrapped, mounted, placement, rootType } = chatInputState;
-    const where = placement === "inside" ? "入力欄の中" : placement === "outside" ? `入力欄の上に浮かべる（いちばん外が ${rootType || "不明"} のため）` : "まだ描かれていない";
+    const { wrapped, mounted, placement, rootType, path } = chatInputState;
+    const where = placement === "inside" ? `入力欄の中（${path || "-"}）` : placement === "outside" ? `入力欄の上に浮かべる（いちばん外が ${rootType || "不明"}・たどれたところ ${path || "-"}）` : "まだ描かれていない";
     return wrapped.length
         ? `入力欄に合わせて出す（包んだ部品 ${wrapped.join(", ")} / いま出ている入力欄 ${mounted} / バーの場所 ${where}）`
         : "入力欄の部品が見つからないので、チャンネルを開いている間に出す";
 }
 import { copyToClipboard, getNativeModule, showNativeAlert } from "./native/modules";
-import { tweakSupports } from "./native/commands";
+import { nativeState, tweakHas, tweakSupports, tweakTrace } from "./native/commands";
 import { actionSheetState } from "./api/actionSheet";
 import { messageRowsState } from "./api/messageRows";
 
@@ -61,6 +61,9 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
 
     add("Nexcord", `${NEXCORD_VERSION} / tweak ${native?.tweakVersion ?? "なし"} / ${native?.loadPath ?? "-"} / ${native?.bundleSource ?? "-"}`);
     add("tweak の機能", (["reload", "menu", "pickImage", "shareFile", "deleteBackground"] as const).map(c => `${c}${tweakSupports(c) ? "○" : "×"}`).join(" "));
+    add("tweak への頼み", `送った ${nativeState.sent}・直接 ${nativeState.viaBridge}・予備の道 ${nativeState.viaStore}・時間切れ ${nativeState.timeouts}・やめた ${nativeState.cancelled}・予備の道 ${tweakHas("results") ? nativeState.store : "なし（tweak 0.0.18 から）"}・最後 ${nativeState.last || "-"}`);
+    const trace = safe(() => tweakTrace(8), [] as string[]);
+    if (trace.length) add("tweak の進み具合", trace.join(" / "));
     add("Bridgeless", String(g.RN$Bridgeless));
     add("Hermes", safe(() => g.HermesInternal?.getRuntimeProperties?.()["OSS Release Version"] ?? "?", "?"));
 

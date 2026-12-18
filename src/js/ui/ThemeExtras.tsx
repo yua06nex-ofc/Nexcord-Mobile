@@ -10,6 +10,7 @@
 // カスタマイズの画面の部品：背景の写真（背景のタブ）・フォント（フォントのタブ）・共有コード（テーマのタブ）・iOS 版でできないこと。
 // 選んだものは下書き（customizeDraft）に置き、下の帯の「保存」で設定に書く。
 
+import { cancelTweakRequests } from "../native/commands";
 import { canPickImage, imageUri, isLocalImage, pickBackgroundImage } from "../native/media";
 import { copyToClipboard, readClipboard } from "../native/modules";
 import type { ThemeSettings } from "../theme";
@@ -19,7 +20,7 @@ import { CheckMark, Details, GhostButton, Pills, Slider, Subtle } from "./contro
 import { draftTheme, pickDraft } from "./customizeDraft";
 import { visibleKeys } from "./customizeModel";
 import { Icon } from "./icons";
-import { COLORS, withAlpha } from "./panelColors";
+import { COLORS, tones, withAlpha } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
 
 interface ExtrasProps { onNotice: (text: string) => void; }
@@ -59,15 +60,21 @@ function addImageUrl(value: string, onNotice: (text: string) => void) {
     return true;
 }
 
-/** 写真を選ぶ大きな枠 */
-function PickBox(props: { busy: boolean; usable: boolean; onPress: () => void; }) {
+/** 写真を選ぶ大きな枠。選んでいる間は「やめる」を出す（返事が来ないときに待たされたままにしない） */
+function PickBox(props: { busy: boolean; usable: boolean; onPress: () => void; onCancel: () => void; }) {
     const { View, Text, Pressable } = getReactNative();
-    return h(Pressable, { onPress: props.onPress, disabled: !props.usable || props.busy, accessibilityRole: "button", accessibilityLabel: "写真から選ぶ", style: ({ pressed }: { pressed: boolean; }) => ({ opacity: !props.usable ? 0.5 : pressed ? 0.7 : 1 }) },
-        <View style={{ minHeight: 96, borderRadius: 11, borderWidth: 1, borderStyle: "dashed", borderColor: withAlpha(COLORS.text, 0.28), backgroundColor: COLORS.tile, alignItems: "center", justifyContent: "center", paddingVertical: 14 }}>
-            <Icon name="photo" size={26} color={COLORS.sel} />
-            <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: "700", marginTop: 7 }}>{props.busy ? "写真を選んでいます…" : "写真から選ぶ"}</Text>
-            <Text style={{ color: COLORS.muted, fontSize: 11, marginTop: 3 }}>{props.usable ? "写真はこの iPhone の中にだけ保存されます" : "新しい IPA（NexcordTweak 0.0.15 以上）が必要です"}</Text>
-        </View>);
+    return (
+        <View>
+            {h(Pressable, { onPress: props.onPress, disabled: !props.usable || props.busy, accessibilityRole: "button", accessibilityLabel: "写真から選ぶ", style: ({ pressed }: { pressed: boolean; }) => ({ opacity: !props.usable ? 0.5 : pressed ? 0.7 : 1 }) },
+                <View style={{ minHeight: 96, borderRadius: 11, borderWidth: 1, borderStyle: "dashed", borderColor: withAlpha(COLORS.text, 0.28), backgroundColor: COLORS.tile, alignItems: "center", justifyContent: "center", paddingVertical: 14 }}>
+                    <Icon name="photo" size={26} color={COLORS.sel} />
+                    <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: "700", marginTop: 7 }}>{props.busy ? "写真を読み込んでいます…" : "写真から選ぶ"}</Text>
+                    <Text style={{ color: COLORS.muted, fontSize: 11, marginTop: 3 }}>{props.usable ? "写真はこの iPhone の中にだけ保存されます" : "新しい IPA（NexcordTweak 0.0.15 以上）が必要です"}</Text>
+                </View>)}
+            {props.busy ? h(Pressable, { onPress: props.onCancel, hitSlop: 8, accessibilityRole: "button", accessibilityLabel: "写真を選ぶのをやめる", style: { alignSelf: "center", marginTop: 8, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, backgroundColor: tones().field } },
+                <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "600" }}>やめる</Text>) : null}
+        </View>
+    );
 }
 
 /** 背景のタブ（写真）：写真を選ぶ・並べた写真から選ぶ・URL・シェード・見せ方 */
@@ -106,7 +113,7 @@ export function BackgroundPhotos(props: ExtrasProps) {
     return (
         <View>
             {theme.preset === "discord" ? <Subtle>テーマが「Discord 標準」のときは、写真は使えません。テーマのタブで色を選んでください。</Subtle> : null}
-            <PickBox busy={picking} usable={usable} onPress={pickPhoto} />
+            <PickBox busy={picking} usable={usable} onPress={pickPhoto} onCancel={() => { cancelTweakRequests("pickImage"); setPicking(false); }} />
             {theme.images.length ? (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 10, marginRight: -8 }}>
                     {theme.images.map(link => {

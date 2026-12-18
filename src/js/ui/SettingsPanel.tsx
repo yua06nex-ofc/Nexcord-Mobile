@@ -33,8 +33,9 @@ import { themeName } from "./customizeModel";
 import { imageActive } from "../theme/extras";
 import { COLORS, tones } from "./panelColors";
 import { buildShelves } from "./storeShelves";
-import { BrandFooter } from "./BrandFooter";
-import { Cell, DisclosureCell, FadeIn, Glyph, type GlyphName, GlyphTile, Group, NexSwitch, PageHeader, SearchField, Separated, SwitchCell } from "./controls";
+import { BrandFooter, brandLogoUri } from "./BrandFooter";
+import { Cell, DisclosureCell, FadeIn, Glyph, type GlyphName, GlyphTile, Group, NexSwitch, PageHeader, PluginTile, SearchField, Separated, SwitchCell } from "./controls";
+import { compareTitles, pluginTitle } from "./pluginNames";
 
 declare const NEXCORD_VERSION: string;
 
@@ -67,8 +68,9 @@ function setEnabled(plugin: PluginDef, value: boolean) {
     else stopPlugin(plugin);
 }
 
+/** 日本語の名前で並べる */
 function byName(a: PluginDef, b: PluginDef) {
-    return a.name.localeCompare(b.name);
+    return compareTitles(a.name, b.name);
 }
 
 /** 一覧に出す、いまのテーマのあらまし */
@@ -98,6 +100,47 @@ function ThemeTile() {
     );
 }
 
+/**
+ * ホームのいちばん上：Nexcord のロゴ・版・いまの状態（テーマ・オンのプラグインの数・tweak）。
+ * ロゴの画像が読めないとき（オフラインなど）は、テーマの色の四角に N の字
+ */
+function HomeHero(props: { onCount: number; tweak?: string; }) {
+    const React = getReact();
+    const { View, Text, Image } = getReactNative();
+    const [failed, setFailed] = React.useState(false);
+    const [base, accent] = themeDotColors();
+    const t = tones();
+    const chip = (label: string, value: string, color?: string) => (
+        <View key={label} style={{ flexDirection: "row", alignItems: "center", height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: t.field, marginRight: 6, marginTop: 6 }}>
+            {color ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color, marginRight: 6 }} /> : null}
+            <Text style={{ color: COLORS.muted, fontSize: 11.5 }}>{label}</Text>
+            <Text style={{ color: COLORS.text, fontSize: 11.5, fontWeight: "700", marginLeft: 4 }}>{value}</Text>
+        </View>
+    );
+    return (
+        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 18, paddingHorizontal: 2 }}>
+            {Image && !failed
+                ? h(Image, { source: { uri: brandLogoUri("nexcord-logo.png") }, onError: () => setFailed(true), style: { width: 56, height: 56, borderRadius: 15, backgroundColor: base }, accessibilityLabel: "Nexcord のロゴ" })
+                : (
+                    <View style={{ width: 56, height: 56, borderRadius: 15, backgroundColor: base, borderWidth: 1, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" }}>
+                        <Text style={{ color: accent, fontSize: 26, fontWeight: "900" }}>N</Text>
+                    </View>
+                )}
+            <View style={{ flex: 1, marginLeft: 14 }}>
+                <View style={{ flexDirection: "row", alignItems: "baseline" }}>
+                    <Text style={{ color: COLORS.text, fontSize: 26, fontWeight: "800", letterSpacing: -0.9 }}>Nexcord</Text>
+                    <Text style={{ color: COLORS.muted, fontSize: 13, fontWeight: "600", marginLeft: 8 }}>{`v${NEXCORD_VERSION}`}</Text>
+                </View>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: -2 }}>
+                    {chip("テーマ", themeName(themeSettings().preset), accent)}
+                    {chip("オン", `${props.onCount}`)}
+                    {chip("tweak", props.tweak ?? "なし")}
+                </View>
+            </View>
+        </View>
+    );
+}
+
 /** 検索の言葉から、カスタマイズのどのタブを開くか */
 function searchTab(query: string): CustomizeTab | undefined {
     if (matchesQuery(query, "フォント 文字 font")) return "type";
@@ -106,14 +149,16 @@ function searchTab(query: string): CustomizeTab | undefined {
     return undefined;
 }
 
-/** ページを持つプラグインの、画面に出す名前 */
-const PAGE_TITLES: Record<string, string> = { [MIREI_PLUGIN]: "Mirei AI", NexcordNavigator: "整理パネル" };
-
 function pageTitle(page: string) {
     if (page === HOME_PAGE) return "Nexcord";
     if (page === STORE_PAGE) return "ストア";
     if (page === THEME_PAGE) return "カスタマイズ";
-    return PAGE_TITLES[page] ?? page;
+    return pluginTitle(page);
+}
+
+/** 「Mirei AI」と「MireiAI」のように、空白と大文字小文字だけの違いなら同じ名前とみる */
+function sameName(a: string, b: string) {
+    return a.replace(/\s+/g, "").toLowerCase() === b.replace(/\s+/g, "").toLowerCase();
 }
 
 function hasVisibleOptions(plugin: PluginDef) {
@@ -130,7 +175,8 @@ function PluginRow(props: { plugin: PluginDef; onOpen: () => void; }) {
     const broken = enabled && !isRunning(plugin.name);
     return (
         <Cell
-            title={plugin.name}
+            title={pluginTitle(plugin.name)}
+            icon={<PluginTile name={plugin.name} />}
             badge={plugin.highRisk ? "注意" : undefined}
             subtitle={broken ? "動いていません（ログを確認してください）" : plugin.description}
             warn={broken}
@@ -174,6 +220,7 @@ function PluginPage(props: { plugin: PluginDef; nav: Nav; }) {
     return (
         <Stack>
             <PageHeader back={{ label: props.nav.backLabel, onPress: props.nav.back }} title={pageTitle(plugin.name)} subtitle={plugin.description} />
+            {sameName(pluginTitle(plugin.name), plugin.name) ? null : <Text style={{ color: tones().faint, fontSize: 12, marginHorizontal: 2, marginTop: -12, marginBottom: 18 }}>{`Windows 版の名前：${plugin.name}`}</Text>}
             <Group footer={plugin.highRisk ? "Discord の規約上リスクの高い機能です。自分の責任で使ってください。" : undefined}>
                 <SwitchCell title="このプラグインを使う" subtitle={broken ? "動いていません（ログを確認してください）" : undefined} warn checked={enabled} onChange={v => setEnabled(plugin, v)} />
             </Group>
@@ -201,11 +248,11 @@ function StorePage(props: { nav: Nav; query: string; setQuery: (q: string) => vo
                 subtitle={`Nexcord チームがコードを確認したプラグインを、ジャンル別に並べています。iOS 版で使えるもの ${plugins.length} 個。`}
             />
             <SearchField value={props.query} onChange={props.setQuery} placeholder="ストアを検索" />
-            {shelves.map(shelf => h(Group, { key: shelf.id, title: shelf.title, footer: shelf.note },
+            {shelves.map(shelf => h(Group, { key: shelf.id, title: shelf.title, footer: shelf.note, inset: 60 },
                 ...shelf.items.map(item => {
                     if (item.kind === "plugin") return h(PluginRow, { key: item.name, plugin: item.plugin, onOpen: () => props.nav.open(item.name) });
-                    if (item.kind === "builtIn") return h(Cell, { key: item.name, title: item.name, subtitle: item.detail, chevron: true, onPress: () => props.nav.open(item.name === "NexcordTheme" ? THEME_PAGE : item.name) });
-                    return h(Cell, { key: item.name, title: item.name, value: "準備中", dim: true });
+                    if (item.kind === "builtIn") return h(Cell, { key: item.name, title: pluginTitle(item.name), icon: h(PluginTile, { name: item.name }), subtitle: item.detail, chevron: true, onPress: () => props.nav.open(item.name === "NexcordTheme" ? THEME_PAGE : item.name) });
+                    return h(Cell, { key: item.name, title: pluginTitle(item.name), icon: h(PluginTile, { name: item.name }), subtitle: item.name, value: "準備中", dim: true });
                 })))}
             {shelves.length ? null : <Text style={{ color: COLORS.muted, fontSize: 14, marginHorizontal: 16, marginBottom: 24 }}>「{props.query}」に合うものはありません（全部で {total} 個）</Text>}
             <Text style={{ color: tones().faint, fontSize: 12, lineHeight: 17, marginHorizontal: 16 }}>
@@ -309,23 +356,23 @@ function HomePage(props: {
             <Cell tall title="カスタマイズ" subtitle={themeSummary()} icon={<ThemeTile />} chevron onPress={() => props.openTheme()} />
             <Cell tall title="ストア" subtitle={`${plugins.length} 個のプラグインをジャンル別に`} icon={<GlyphTile name="store" />} chevron onPress={() => props.openStore("")} />
             {mirei ? <Cell tall title="Mirei AI" subtitle={isEnabled(mirei) ? "開く" : "オフ（押すとオンにできます）"} icon={<GlyphTile name="mirei" />} chevron onPress={() => nav.open(mirei.name)} /> : null}
-            {pages.map(p => <Cell key={p.name} tall title={PAGE_TITLES[p.name] ?? p.name} subtitle={p.name === "NexcordNavigator" ? "サーバー・チャンネル・DM をまとめて見る" : "開く"} icon={<GlyphTile name={p.name === "NexcordNavigator" ? "list" : "open"} />} chevron onPress={() => nav.open(p.name)} />)}
+            {pages.map(p => <Cell key={p.name} tall title={pluginTitle(p.name)} subtitle={p.name === "NexcordNavigator" ? "サーバー・チャンネル・DM・フォルダ" : "開く"} icon={<GlyphTile name={p.name === "NexcordNavigator" ? "list" : "open"} />} chevron onPress={() => nav.open(p.name)} />)}
         </Group>
     );
 
-    const header = props.embedded ? null : <PageHeader title="Nexcord" />;
+    const header = <HomeHero onCount={plugins.filter(isEnabled).length} tweak={native?.tweakVersion ? String(native.tweakVersion) : undefined} />;
     const search = <SearchField value={props.query} onChange={props.setQuery} placeholder="プラグインや設定を探す" />;
 
     // ---- 検索の結果 ----
     if (props.query.trim()) {
         const q = props.query;
-        const pluginHits = sorted.filter(p => matchesQuery(q, p.name, p.description));
+        const pluginHits = sorted.filter(p => matchesQuery(q, p.name, pluginTitle(p.name), p.description));
         const optionHits = sorted.flatMap(p => {
             if (pluginHits.includes(p)) return [];
             const defs = (p.settings?.defs ?? {}) as Record<string, OptionDef & { label?: string; description?: string; }>;
             return Object.entries(defs)
                 .filter(([key, def]) => !def.hidden && matchesQuery(q, def.label ?? key, def.description))
-                .map(([key, def]) => <Cell key={`${p.name}.${key}`} title={def.label ?? key} subtitle={p.name} chevron onPress={() => nav.open(p.name)} />);
+                .map(([key, def]) => <Cell key={`${p.name}.${key}`} title={def.label ?? key} subtitle={pluginTitle(p.name)} icon={<PluginTile name={p.name} size={28} />} chevron onPress={() => nav.open(p.name)} />);
         });
         const pageHits = [
             matchesQuery(q, "カスタマイズ テーマ 色 カラー グラデーション 背景 写真 画像 フォント 文字 アイコン 共有コード theme")
@@ -339,9 +386,9 @@ function HomePage(props: {
             <Stack>
                 {header}
                 {search}
-                {pluginHits.length ? <Group title="プラグイン">{pluginHits.map(p => h(PluginRow, { key: p.name, plugin: p, onOpen: () => nav.open(p.name) }))}</Group> : null}
+                {pluginHits.length ? <Group title="プラグイン" inset={60}>{pluginHits.map(p => h(PluginRow, { key: p.name, plugin: p, onOpen: () => nav.open(p.name) }))}</Group> : null}
                 <Group inset={62}>{pageHits}</Group>
-                {optionHits.length ? <Group title="プラグインの設定">{optionHits}</Group> : null}
+                {optionHits.length ? <Group title="プラグインの設定" inset={56}>{optionHits}</Group> : null}
                 {settingHits.length ? <Group title="Nexcord の設定">{settingHits}</Group> : null}
                 {nothing ? <Text style={{ color: COLORS.muted, fontSize: 14, marginHorizontal: 16, marginBottom: 16 }}>「{q}」に合うものは見つかりませんでした。</Text> : null}
                 <Group>
@@ -362,7 +409,7 @@ function HomePage(props: {
 
             {plugins.length ? (
                 <Stack>
-                    <Group title="オンのプラグイン" aside={`${onList.length}`}>
+                    <Group title="オンのプラグイン" aside={`${onList.length}`} inset={60}>
                         {onList.length
                             ? onList.map(p => h(PluginRow, { key: p.name, plugin: p, onOpen: () => nav.open(p.name) }))
                             : <Cell title="まだありません" subtitle="ストアや下の一覧から追加できます" dim />}
@@ -370,10 +417,10 @@ function HomePage(props: {
                     {offList.length ? (
                         foldOff ? (
                             <Group title="オフのプラグイン" aside={`${offList.length}`}>
-                                <DisclosureCell title={showOff ? "たたむ" : "すべて表示"} subtitle={offList.slice(0, 3).map(p => p.name).join("・") + (offList.length > 3 ? " など" : "")} open={showOff} onToggle={() => setShowOff(!showOff)} />
-                                {showOff ? <FadeIn from="below" duration={180}><Separated>{offRows}</Separated></FadeIn> : null}
+                                <DisclosureCell title={showOff ? "たたむ" : "すべて表示"} subtitle={offList.slice(0, 3).map(p => pluginTitle(p.name)).join("・") + (offList.length > 3 ? " など" : "")} open={showOff} onToggle={() => setShowOff(!showOff)} />
+                                {showOff ? <FadeIn from="below" duration={180}><Separated inset={60}>{offRows}</Separated></FadeIn> : null}
                             </Group>
-                        ) : <Group title="オフのプラグイン" aside={`${offList.length}`}>{offRows}</Group>
+                        ) : <Group title="オフのプラグイン" aside={`${offList.length}`} inset={60}>{offRows}</Group>
                     ) : null}
                 </Stack>
             ) : (

@@ -8,7 +8,10 @@
 // 入力欄の部品を包み、描かれている間だけ数を 1 増やす（画面から外れたら戻す）。
 // 入力欄のいちばん外の箱（View）の最後に、Mirei のバーの枠を足す。こうすると、バーは入力欄の文字の欄のすぐ下に
 // つながって出て、キーボードを開いても入力欄といっしょに動く（Windows 版の、入力欄の下のバーと同じ置き方）。
-// いちばん外が View でない版では足さず、画面の上の層（ui.tsx の MireiLayer）が入力欄の上に浮かべて出す。
+// v0.0.34 の実機では、いちばん外が View でなかったため入力欄の上に浮かび、Discord の「手を振る」ボタンと重なった。
+// そこで、いちばん外が Discord の部品（関数・memo・forwardRef）なら、その部品を代わりに描く小さな部品で包み、
+// 中をたどって最初の箱を探す（3 段まで）。Fragment や Context の Provider は、その子をたどる。
+// それでも箱が見つからない版では足さず、画面の上の層（ui.tsx の MireiLayer）が入力欄の上に浮かべて出す。
 // 包むのは、部品が初期化されるとき（まだ一度も描かれていないとき）だけ。描かれたあとに包むと、
 // React のフックの数が途中で変わって入力欄が壊れるため。同じ理由で、一度包んだら外さない。
 
@@ -32,23 +35,122 @@ function BannerSlot() {
     return Banner ? h(getBoundary(), null, h(Banner, null)) : null;
 }
 
+/** ネイティブの箱のうち、中に足してよいもの（文字の欄・画像・スクロールなどの中には入れない） */
+const HOST_BOX = /^(RCTView|RCTSafeAreaView|RNCSafeAreaView)$/;
+/** 子を自分の箱の中に並べるクラスの部品（React Native の KeyboardAvoidingView など） */
+const CLASS_BOX = /^(KeyboardAvoidingView|SafeAreaView)$/;
+/** たどる深さ（入力欄の部品の中の、Discord の部品の段数） */
+const MAX_DEPTH = 3;
+
+const FRAGMENT = Symbol.for("react.fragment");
+const MEMO = Symbol.for("react.memo");
+const FORWARD_REF = Symbol.for("react.forward_ref");
+const CONTEXT = Symbol.for("react.context");
+const PROVIDER = Symbol.for("react.provider");
+
 /** 入力欄のいちばん外が、中に足してよい箱（View・Animated.View・ネイティブの箱）か */
 function isBox(type: unknown) {
-    // ネイティブの部品は、ふつうの箱（RCTView）だけ。文字の欄などの中には入れない
-    if (typeof type === "string") return type === "RCTView";
+    if (typeof type === "string") return HOST_BOX.test(type);
     const RN = getReactNative() as { View?: unknown; Animated?: { View?: unknown; }; };
     if (type != null && (type === RN.View || type === RN.Animated?.View)) return true;
     const name = nameOf(type);
     return name === "View" || name === "AnimatedComponent(View)" || name === "Animated(View)";
 }
 
-/** 入力欄の描いた結果の、いちばん外の箱の最後にバーの枠を足す。足せなければ undefined */
-export function withBanner(result: any) {
-    if (!result || typeof result !== "object" || !("props" in result) || !isBox(result.type)) return undefined;
+function isElement(value: any): value is { type: any; key: any; props: any; } {
+    return !!value && typeof value === "object" && "props" in value && "type" in value && !Array.isArray(value);
+}
+
+function labelOf(type: any): string {
+    if (typeof type === "string") return type;
+    if (type === FRAGMENT) return "Fragment";
+    return nameOf(type) ?? (typeof type === "function" ? "無名" : String(type?.$$typeof?.description ?? typeof type));
+}
+
+/** 箱の最後にバーの枠を足す（元の中身はそのまま 1 つ目に置くので、入力欄の部品は作り直されない） */
+function appendSlot(element: any, path: string[]) {
     const React = getReact();
-    if (typeof React.cloneElement !== "function") return undefined;
-    // 元の中身はそのまま 1 つ目に置く（並びを変えないので、入力欄の部品は作り直されない）
-    return React.cloneElement!(result, undefined, result.props.children, h(BannerSlot, { key: "nexcord-mirei-bar" }));
+    chatInputState.path = path.join(" › ");
+    setPlacement("inside");
+    return React.cloneElement!(element, undefined, element.props.children, h(BannerSlot, { key: "nexcord-mirei-bar" }));
+}
+
+let emitTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** バーの場所を記録する。知らせは描き終わってから出す（描いている途中にほかの部品を描き直させない） */
+function setPlacement(placement: "inside" | "outside") {
+    if (chatInputState.placement === placement) return;
+    chatInputState.placement = placement;
+    if (emitTimer) return;
+    emitTimer = setTimeout(() => {
+        emitTimer = undefined;
+        emit();
+    }, 0);
+}
+
+/** 部品を代わりに描く小さな部品（種類ごとに 1 つ。描くたびに同じものを使うので、作り直しは起きない） */
+const hosts = new Map<unknown, unknown>();
+
+function hostFor(type: any, depth: number, path: string[]): unknown {
+    const key = type;
+    if (hosts.has(key)) return hosts.get(key);
+    const React = getReact() as any;
+    let host: any;
+    const label = labelOf(type);
+    const next = (out: unknown) => {
+        if (out == null) return out;
+        const placed = place(out, depth + 1, [...path, label]);
+        if (!placed) setPlacement("outside");
+        return placed ?? out;
+    };
+    if (typeof type === "function" && !type.prototype?.isReactComponent && !type.contextTypes) {
+        host = function NexcordInputHost(props: any) { return next(type(props)); };
+    } else if (type?.$$typeof === FORWARD_REF && typeof type.render === "function") {
+        host = function NexcordInputHost(props: any) {
+            const { ref, ...rest } = props ?? {};
+            return next(type.render(rest, ref ?? null));
+        };
+    } else if (type?.$$typeof === MEMO && type.type != null && typeof React.memo === "function") {
+        const inner = hostFor(type.type, depth, path);
+        host = inner ? React.memo(inner, type.compare ?? undefined) : undefined;
+    }
+    if (host && typeof host === "function") host.displayName = `Nexcord(${label})`;
+    hosts.set(key, host);
+    return host;
+}
+
+/** いちばん外から、バーの枠を足せる箱を探して足す。足せなければ undefined */
+function place(element: any, depth: number, path: string[]): any {
+    if (!isElement(element)) return undefined;
+    const React = getReact() as any;
+    const type = element.type;
+    const label = labelOf(type);
+    // 診断用：どこまでたどったか（足せたときは足した箱まで）
+    chatInputState.path = [...path, label].join(" › ");
+    if (isBox(type)) return appendSlot(element, [...path, label]);
+    // Fragment・Provider は、その子の中から探す（子が 1 つのときだけ。並んでいるときは並びを変えない）
+    if (type === FRAGMENT || type?.$$typeof === CONTEXT || type?.$$typeof === PROVIDER) {
+        const child = element.props?.children;
+        if (!isElement(child)) return undefined;
+        const placed = place(child, depth, [...path, label]);
+        return placed ? React.cloneElement(element, undefined, placed) : undefined;
+    }
+    // 子を自分の箱の中に並べるクラスの部品は、子の最後に足す
+    if (typeof type === "function" && type.prototype?.isReactComponent) {
+        if (!CLASS_BOX.test(nameOf(type) ?? "")) return undefined;
+        return appendSlot(element, [...path, label]);
+    }
+    if (depth >= MAX_DEPTH) return undefined;
+    const host = hostFor(type, depth, path);
+    if (!host) return undefined;
+    return React.createElement(host, element.key != null ? { ...element.props, key: element.key } : element.props);
+}
+
+/** 入力欄の描いた結果の中の箱の最後に、バーの枠を足す。足せなければ undefined */
+export function withBanner(result: any) {
+    const React = getReact();
+    if (typeof React.cloneElement !== "function" || typeof React.createElement !== "function") return undefined;
+    return place(result, 0, []);
 }
 
 const CHAT_INPUT_PATH = /(^|\/)chat_input\/native\/ChatInput\.tsx$/;
@@ -61,6 +163,8 @@ export const chatInputState = {
     placement: "" as "" | "inside" | "outside",
     /** 診断用：入力欄のいちばん外の部品の名前 */
     rootType: "",
+    /** 診断用：バーを足した箱までのたどり方 */
+    path: "",
     /** いま画面に出ている入力欄の数 */
     mounted: 0,
     /** 診断用：入力欄まわりのファイル */
@@ -107,15 +211,13 @@ function wrap(exports: any, label: string) {
             useMountCount();
             if (result == null) return undefined;
             try {
+                chatInputState.rootType = labelOf((result as any)?.type);
+                // いちばん外が箱なら、ここで足す。Discord の部品なら包んだ部品が描かれるときに足す（場所はそこで記録する）
                 const placed = withBanner(result);
-                const placement = placed ? "inside" : "outside";
-                if (chatInputState.placement !== placement) {
-                    chatInputState.placement = placement;
-                    chatInputState.rootType = typeof (result as any)?.type === "string" ? (result as any).type : nameOf((result as any)?.type) ?? typeof (result as any)?.type;
-                    emit();
-                }
+                if (!placed) setPlacement("outside");
                 return placed;
             } catch {
+                setPlacement("outside");
                 return undefined;
             }
         });

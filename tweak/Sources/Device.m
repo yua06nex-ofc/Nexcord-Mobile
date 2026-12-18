@@ -23,10 +23,7 @@ static NSString *const kTypePrefix = @"nexcord.";
 static const NSUInteger kMaxShortcuts = 4;
 
 static void Reply(NSString *requestId, NSDictionary *result) {
-    if (!requestId.length) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!NXCallJS(@"onNativeResult", @[requestId, result ?: @{}])) NXLog(@"結果を JS に返せませんでした: %@", requestId);
-    });
+    NXReply(requestId, result);
 }
 
 /** JS が onNativeEvent を持っているか。古い nexcord.js に知らせると、知らない関数としてエラーになるので、

@@ -10,8 +10,9 @@
 // 動きは React Native の Animated（useNativeDriver）で、短く・控えめに。Animated が見つからなければ動かさずに出す。
 
 import { clampSlider } from "../api/options";
-import { Icon, type IconName, svgParts } from "./icons";
+import { Icon, iconImageUri, type IconName, svgParts } from "./icons";
 import { COLORS, tones, withAlpha } from "./panelColors";
+import { pluginLook } from "./pluginNames";
 import { getReact, getReactNative, h } from "./react";
 
 export interface ControlColors { border: string; accent: string; text: string; muted: string; }
@@ -361,7 +362,8 @@ const GLYPH_ICONS: Record<GlyphName, IconName> = {
 export function Glyph(props: { name: GlyphName; size?: unknown; color?: unknown; active?: boolean; }) {
     const s = typeof props.size === "number" ? props.size : 22;
     const col = typeof props.color === "string" ? props.color : COLORS.text;
-    if (svgParts()) return h(Icon, { name: GLYPH_ICONS[props.name], size: s, color: col, active: props.active });
+    // SVG がなくても、Icon は同じ絵の PNG で描ける。どちらもないときだけ、線と丸で描く
+    if (svgParts() || (iconImageUri(GLYPH_ICONS[props.name]) && getReactNative().Image)) return h(Icon, { name: GLYPH_ICONS[props.name], size: s, color: col, active: props.active });
     return h(LegacyGlyph, props);
 }
 
@@ -449,6 +451,18 @@ export function GlyphTile(props: { name: GlyphName; }) {
     return (
         <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: COLORS.tile, borderWidth: 1, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" }}>
             <Glyph name={props.name} size={20} color={COLORS.sel} active />
+        </View>
+    );
+}
+
+/** プラグインの小さな絵。プラグインごとの色を淡く敷いた角の丸い四角に、その色の絵 */
+export function PluginTile(props: { name: string; size?: number; }) {
+    const { View } = getReactNative();
+    const look = pluginLook(props.name);
+    const size = props.size ?? 32;
+    return (
+        <View style={{ width: size, height: size, borderRadius: Math.round(size * 0.29), backgroundColor: withAlpha(look.color, 0.17), alignItems: "center", justifyContent: "center" }}>
+            <Icon name={look.icon} size={Math.round(size * 0.56)} color={look.color} strokeWidth={1.9} />
         </View>
     );
 }

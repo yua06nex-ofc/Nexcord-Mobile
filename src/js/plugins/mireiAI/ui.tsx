@@ -557,25 +557,29 @@ function useBannerVersion() {
 
 const bannerOn = () => pluginActive && !bannerHidden && settings.store.showBanner;
 
-/** Windows 版のバー（src/equicordplugins/mireiAI.desktop/bar.tsx）と同じ 4 つの操作 */
-const BAR_ACTIONS: { label: string; task?: MireiTask; needsChannel: boolean; }[] = [
-    { label: "未読を要約", task: { kind: "unread" }, needsChannel: true },
-    { label: "3行でまとめる", task: { kind: "threeLines" }, needsChannel: true },
-    { label: "返信を下書き", task: { kind: "draft", instruction: "" }, needsChannel: true },
-    { label: "質問する", needsChannel: false }
+/**
+ * Windows 版のバー（src/equicordplugins/mireiAI.desktop/bar.tsx）と同じ 4 つの操作。
+ * iPhone の幅に横に流さずに収まるよう、画面の名前は短くする（読み上げは Windows 版と同じ名前）
+ */
+const BAR_ACTIONS: { label: string; full: string; task?: MireiTask; needsChannel: boolean; }[] = [
+    { label: "要約", full: "未読を要約", task: { kind: "unread" }, needsChannel: true },
+    { label: "3行で", full: "3行でまとめる", task: { kind: "threeLines" }, needsChannel: true },
+    { label: "下書き", full: "返信を下書き", task: { kind: "draft", instruction: "" }, needsChannel: true },
+    { label: "質問", full: "質問する", needsChannel: false }
 ];
 
-function BarAction(props: { label: string; onPress: () => void; disabled?: boolean; }) {
+function BarAction(props: { label: string; full: string; onPress: () => void; disabled?: boolean; }) {
     const { Pressable, Text, View } = getReactNative();
     return h(Pressable, {
         onPress: props.disabled ? undefined : props.onPress,
         hitSlop: 4,
         accessibilityRole: "button",
+        accessibilityLabel: props.full,
         accessibilityState: { disabled: !!props.disabled },
-        style: ({ pressed }: { pressed: boolean; }) => ({ marginRight: 6, opacity: props.disabled ? 0.4 : pressed ? 0.6 : 1 })
+        style: ({ pressed }: { pressed: boolean; }) => ({ marginRight: 5, opacity: props.disabled ? 0.4 : pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })
     },
-    <View style={{ height: 28, paddingHorizontal: 10, borderRadius: 8, justifyContent: "center", borderWidth: 1, borderColor: withAlpha(COLORS.text, 0.16), backgroundColor: withAlpha(COLORS.text, 0.05) }}>
-        <Text style={{ color: COLORS.text, fontSize: 12.5, fontWeight: "600" }}>{props.label}</Text>
+    <View style={{ height: 26, paddingHorizontal: 10, borderRadius: 13, justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.13) }}>
+        <Text style={{ color: COLORS.text, fontSize: 12.5, fontWeight: "700", letterSpacing: -0.1 }}>{props.label}</Text>
     </View>);
 }
 
@@ -596,12 +600,15 @@ export function MireiChatBar(props: { floating?: boolean; } = {}) {
         openMireiBar(task);
     };
     const floating = props.floating;
+    const { Dimensions } = getReactNative();
+    // 幅の狭い iPhone（SE など）では「Mirei」の字を省き、絵だけにする
+    const narrow = (Dimensions?.get?.("window")?.width ?? 390) < 380;
     return (
         <View style={{
-            flexDirection: "row", alignItems: "center", height: 40, paddingLeft: 10, paddingRight: 2,
+            flexDirection: "row", alignItems: "center", height: 38, paddingLeft: 8, paddingRight: 0,
             ...(floating
-                ? { backgroundColor: COLORS.card, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, shadowColor: "#000", shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }
-                : { marginTop: 2, marginBottom: 2 })
+                ? { backgroundColor: COLORS.card, borderRadius: 19, borderWidth: 1, borderColor: COLORS.border, shadowColor: "#000", shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }
+                : { marginTop: 1, marginBottom: 3, borderTopWidth: 1, borderTopColor: withAlpha(COLORS.text, 0.07) })
         }}>
             {h(Pressable, {
                 onPress: () => run(),
@@ -610,13 +617,16 @@ export function MireiChatBar(props: { floating?: boolean; } = {}) {
                 accessibilityLabel: "Mirei AI を開く",
                 style: ({ pressed }: { pressed: boolean; }) => ({ flexDirection: "row", alignItems: "center", opacity: pressed ? 0.6 : 1 })
             },
-            <Icon name="mirei" size={18} color={COLORS.sel} active />,
-            <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "800", marginLeft: 5, letterSpacing: -0.2 }}>Mirei</Text>)}
-            <View style={{ width: 1, height: 18, backgroundColor: withAlpha(COLORS.text, 0.14), marginHorizontal: 9 }} />
+            <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.16) }}>
+                <Icon name="mirei" size={16} color={COLORS.sel} active />
+            </View>,
+            narrow ? null : <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "800", marginLeft: 6, letterSpacing: -0.2 }}>Mirei</Text>)}
+            <View style={{ width: 1, height: 16, backgroundColor: withAlpha(COLORS.text, 0.12), marginHorizontal: 8 }} />
             {h(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, keyboardShouldPersistTaps: "handled", style: { flex: 1 }, contentContainerStyle: { alignItems: "center", paddingRight: 4 } },
                 ...BAR_ACTIONS.map(action => h(BarAction, {
                     key: action.label,
                     label: action.label,
+                    full: action.full,
                     disabled: action.needsChannel && !readable,
                     onPress: () => run(action.task)
                 })))}
@@ -625,7 +635,7 @@ export function MireiChatBar(props: { floating?: boolean; } = {}) {
                 hitSlop: 10,
                 accessibilityRole: "button",
                 accessibilityLabel: "バーを隠す（Discord を再起動すると戻ります）",
-                style: ({ pressed }: { pressed: boolean; }) => ({ paddingHorizontal: 8, paddingVertical: 8, opacity: pressed ? 0.5 : 1 })
+                style: ({ pressed }: { pressed: boolean; }) => ({ width: 32, height: 32, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.5 : 1 })
             }, <Icon name="close" size={13} color={COLORS.muted} strokeWidth={2.2} />)}
         </View>
     );

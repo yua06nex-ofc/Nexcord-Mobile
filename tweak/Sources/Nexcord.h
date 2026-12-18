@@ -70,6 +70,10 @@ void NXShowRecoveryMenu(void);
 void NXReloadApp(void);
 /** JS からの頼みごと（再読み込みなど）を受け付ける（Commands.m）。起動時に 1 回呼ぶ */
 void NXCommandsBegin(void);
+/** 頼みごとの結果を JS に返す。NexcordBridge を呼ぶほか、NSUserDefaults（nexcord.results）にも残す（Commands.m） */
+void NXReply(NSString *requestId, NSDictionary *result);
+/** どこまで進んだかを残す（JS の診断に出る）。NXLog にも書く */
+void NXTrace(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 /** いちばん上に出ている画面（Menu.m） */
 UIViewController *NXTopViewController(void);
 /** 写真を選ぶ・ファイルを共有する・背景の写真を消す（Media.m）。その操作なら YES */

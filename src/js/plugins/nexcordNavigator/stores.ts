@@ -76,6 +76,7 @@ export function discordSource(): NavSource {
     const GuildSettings = store("UserGuildSettingsStore");
     const Users = store("UserStore");
     const PrivateSort = store("PrivateChannelSortStore");
+    const VoiceStates = store("VoiceStateStore");
 
     const guild = (id: string): NavGuild | undefined => {
         const g = call(Guilds, ["getGuild"], [id], isObject);
@@ -148,6 +149,10 @@ export function discordSource(): NavSource {
             const id = c.recipients?.[0];
             return avatarUrl(id ? call(Users, ["getUser"], [id], isObject) : (c as any).rawRecipients?.[0]);
         },
+        voiceUsers: VoiceStates ? (guildId: string) => {
+            const states = call(VoiceStates, ["getVoiceStates"], [guildId], isObject);
+            return states ? Object.keys(states).length : undefined;
+        } : undefined,
         guildIcon: g => {
             const record = call(Guilds, ["getGuild"], [g.id], isObject);
             try {
@@ -161,7 +166,7 @@ export function discordSource(): NavSource {
 
 /** 診断用：見つかったストア */
 export function storeReport() {
-    const names = ["GuildStore", "SortedGuildStore", "ChannelStore", "GuildChannelStore", "ReadStateStore", "GuildReadStateStore", "UserGuildSettingsStore", "PrivateChannelSortStore"];
+    const names = ["GuildStore", "SortedGuildStore", "ChannelStore", "GuildChannelStore", "ReadStateStore", "GuildReadStateStore", "UserGuildSettingsStore", "PrivateChannelSortStore", "VoiceStateStore"];
     return names.filter(n => !store(n)).join(", ") || "すべてある";
 }
 

@@ -129,6 +129,8 @@ NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, NS
         @"appIcon": NXChosenAppIcon(),
         // JS から頼める操作（Commands.m）
         @"commands": @[@"reload", @"menu", @"pickImage", @"shareFile", @"deleteBackground", @"setAppIcon", @"trimMemory", @"memoryUsage", @"setShortcuts", @"takeShortcut", @"powerState", @"setFrameCap"],
+        // tweak 0.0.18 から：結果を NSUserDefaults にも残す（results）・進み具合を残す（trace）（Commands.m）
+        @"features": @[@"results", @"trace"],
     };
     NSData *json = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
     NSString *js = [NSString stringWithFormat:@"globalThis.__NEXCORD_NATIVE__=%@;\n", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];

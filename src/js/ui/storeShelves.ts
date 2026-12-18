@@ -7,6 +7,7 @@
  */
 
 import type { PluginDef } from "../api/plugins";
+import { pluginTitle } from "./pluginNames";
 
 export interface Shelf { id: string; title: string; note: string; plugins: readonly string[]; }
 
@@ -33,7 +34,7 @@ export type ShelfItem =
 export function buildShelves(available: readonly PluginDef[], query = ""): (Shelf & { items: ShelfItem[]; })[] {
     const q = query.trim().toLowerCase();
     const byName = new Map(available.map(p => [p.name, p]));
-    const match = (name: string, text = "") => !q || name.toLowerCase().includes(q) || text.toLowerCase().includes(q);
+    const match = (name: string, text = "") => !q || name.toLowerCase().includes(q) || pluginTitle(name).toLowerCase().includes(q) || text.toLowerCase().includes(q);
     const shelved = new Set(SHELVES.flatMap(s => s.plugins));
     const others: Shelf = { id: "others", title: "そのほか", note: "iOS 版で使える、そのほかのプラグインです。", plugins: available.filter(p => !shelved.has(p.name)).map(p => p.name) };
 

@@ -14,14 +14,14 @@
 #import "Nexcord.h"
 
 static const CGFloat kBackgroundMaxSide = 2560;
-static const CGFloat kMireiMaxSide = 1536;
+// AI に渡す写真。予備の道（NSUserDefaults）にも収まる大きさにする（Commands.m の上限は 900KB）
+static const CGFloat kMireiMaxSide = 1280;
+// 写真を選んでから、読み込みと保存が終わるまでの見張り（iCloud から取り寄せる写真もあるので長めに）
+static const NSTimeInterval kPickWatchdog = 120;
 static const NSUInteger kShareMaxBytes = 4 * 1024 * 1024;
 
 static void Reply(NSString *requestId, NSDictionary *result) {
-    if (!requestId.length) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!NXCallJS(@"onNativeResult", @[requestId, result ?: @{}])) NXLog(@"結果を JS に返せませんでした: %@", requestId);
-    });
+    NXReply(requestId, result);
 }
 
 static void ReplyError(NSString *requestId, NSString *message) {
@@ -52,12 +52,15 @@ static UIImage *Downscale(UIImage *image, CGFloat maxSide) {
     }];
 }
 
+static void AnswerPick(NSString *requestId, NSDictionary *result);
+
 static void FinishPick(NSString *requestId, NSString *purpose, UIImage *image) {
     BOOL forMirei = [purpose isEqualToString:@"mirei"];
     UIImage *small = Downscale(image, forMirei ? kMireiMaxSide : kBackgroundMaxSide);
-    NSData *jpeg = UIImageJPEGRepresentation(small, forMirei ? 0.8 : 0.88);
+    NSData *jpeg = UIImageJPEGRepresentation(small, forMirei ? 0.78 : 0.88);
+    NXTrace(@"写真を縮めました：%.0f×%.0f・%lu KB", small.size.width, small.size.height, (unsigned long)(jpeg.length / 1024));
     if (!jpeg) {
-        ReplyError(requestId, @"画像を JPEG にできませんでした");
+        AnswerPick(requestId, @{@"ok": @NO, @"error": @"画像を JPEG にできませんでした"});
         return;
     }
     NSMutableDictionary *result = [@{
@@ -73,13 +76,14 @@ static void FinishPick(NSString *requestId, NSString *purpose, UIImage *image) {
         NSURL *file = [BackgroundsDirectory() URLByAppendingPathComponent:name];
         NSError *error = nil;
         if (![jpeg writeToURL:file options:NSDataWritingAtomic error:&error]) {
-            ReplyError(requestId, error.localizedDescription ?: @"写真を保存できませんでした");
+            AnswerPick(requestId, @{@"ok": @NO, @"error": error.localizedDescription ?: @"写真を保存できませんでした"});
             return;
         }
         result[@"name"] = name;
         result[@"path"] = file.path;
+        NXTrace(@"写真を保存しました：%@", name);
     }
-    Reply(requestId, result);
+    AnswerPick(requestId, result);
 }
 
 @interface NXPickerDelegate : NSObject <PHPickerViewControllerDelegate>
@@ -89,6 +93,56 @@ static void FinishPick(NSString *requestId, NSString *purpose, UIImage *image) {
 
 // 選び終わるまで持っておく（PHPickerViewController の delegate は弱い参照のため）
 static NXPickerDelegate *gPicker;
+// 結果を返した選択（同じ選択に 2 回返さないように）。メインのスレッドだけで触る
+static NSMutableSet<NSString *> *gAnsweredPicks;
+
+/** 選択の結果を 1 回だけ返す */
+static void AnswerPick(NSString *requestId, NSDictionary *result) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!gAnsweredPicks) gAnsweredPicks = [NSMutableSet set];
+        if ([gAnsweredPicks containsObject:requestId]) return;
+        [gAnsweredPicks addObject:requestId];
+        Reply(requestId, result);
+    });
+}
+
+static void FailPick(NSString *requestId, NSString *message) {
+    NXTrace(@"写真：%@", message);
+    AnswerPick(requestId, @{@"ok": @NO, @"error": message ?: @"うまくいきませんでした"});
+}
+
+/** 読めた画像を縮めて保存し、結果を返す（メインの外で） */
+static void ContinuePick(NSString *requestId, NSString *purpose, UIImage *image) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            FinishPick(requestId, purpose, image);
+        }
+    });
+}
+
+/** UIImage として読めなかったときの予備：画像のデータを読んで UIImage にする */
+static void LoadImageData(NSItemProvider *provider, NSString *requestId, NSString *purpose, NSString *firstError) {
+    NSString *type = nil;
+    for (NSString *candidate in provider.registeredTypeIdentifiers) {
+        if ([candidate hasPrefix:@"public."] || [candidate containsString:@"heic"] || [candidate containsString:@"jpeg"] || [candidate containsString:@"png"]) {
+            type = candidate;
+            break;
+        }
+    }
+    if (!type) {
+        FailPick(requestId, firstError ?: @"この写真は画像として読めませんでした");
+        return;
+    }
+    NXTrace(@"写真：データとして読み直します（%@）", type);
+    [provider loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *data, NSError *error) {
+        UIImage *image = data ? [UIImage imageWithData:data] : nil;
+        if (!image) {
+            FailPick(requestId, error.localizedDescription ?: firstError ?: @"写真を読めませんでした");
+            return;
+        }
+        ContinuePick(requestId, purpose, image);
+    }];
+}
 
 @implementation NXPickerDelegate
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
@@ -96,26 +150,29 @@ static NXPickerDelegate *gPicker;
     NSString *requestId = self.requestId;
     NSString *purpose = self.purpose;
     if (gPicker == self) gPicker = nil;
+    NXTrace(@"写真の選択が閉じました：%lu 枚", (unsigned long)results.count);
 
     NSItemProvider *provider = results.firstObject.itemProvider;
     if (!provider) {
-        Reply(requestId, @{@"ok": @NO, @"cancelled": @YES});
+        AnswerPick(requestId, @{@"ok": @NO, @"cancelled": @YES});
         return;
     }
+    // 読み込みや保存が終わらないときも、待たせたままにしない
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPickWatchdog * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (![gAnsweredPicks containsObject:requestId]) FailPick(requestId, @"写真の読み込みが終わりませんでした");
+    });
     if (![provider canLoadObjectOfClass:[UIImage class]]) {
-        ReplyError(requestId, @"この写真は画像として読めませんでした");
+        LoadImageData(provider, requestId, purpose, nil);
         return;
     }
     [provider loadObjectOfClass:[UIImage class] completionHandler:^(id<NSItemProviderReading> object, NSError *error) {
         UIImage *image = [(NSObject *)object isKindOfClass:[UIImage class]] ? (UIImage *)object : nil;
         if (!image) {
-            ReplyError(requestId, error.localizedDescription ?: @"写真を読めませんでした");
+            LoadImageData(provider, requestId, purpose, error.localizedDescription);
             return;
         }
-        // 縮める処理は重いので、メインの外で行う
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            FinishPick(requestId, purpose, image);
-        });
+        NXTrace(@"写真を読みました：%.0f×%.0f", image.size.width, image.size.height);
+        ContinuePick(requestId, purpose, image);
     }];
 }
 @end
@@ -127,7 +184,7 @@ static void PickImage(NSString *requestId, NSString *purpose) {
         return;
     }
     // 前の選択が終わっていなければ、取り消したことにする
-    if (gPicker) Reply(gPicker.requestId, @{@"ok": @NO, @"cancelled": @YES});
+    if (gPicker) AnswerPick(gPicker.requestId, @{@"ok": @NO, @"cancelled": @YES});
 
     PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
     config.filter = [PHPickerFilter imagesFilter];
@@ -138,7 +195,16 @@ static void PickImage(NSString *requestId, NSString *purpose) {
     gPicker.requestId = requestId;
     gPicker.purpose = purpose ?: @"background";
     picker.delegate = gPicker;
-    [top presentViewController:picker animated:YES completion:nil];
+    // 上の画面が閉じる途中などで出せなかったら、待たせたままにしない
+    [top presentViewController:picker animated:YES completion:^{
+        NXTrace(@"写真の選択を出しました（%@ の上）", NSStringFromClass([top class]));
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (gPicker && [gPicker.requestId isEqualToString:requestId] && !picker.presentingViewController) {
+            gPicker = nil;
+            FailPick(requestId, @"写真の選択を出せませんでした");
+        }
+    });
 }
 
 /** ファイル名に使えない文字を除く。拡張子は残す */

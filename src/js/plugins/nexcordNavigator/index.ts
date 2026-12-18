@@ -19,7 +19,7 @@ import { addOverlayLayer, closeSettings } from "../../ui/overlay";
 import { h } from "../../ui/react";
 import { channelKey, isOpenable, shortcutItems } from "./data";
 import { settings, settingsHooks } from "./settings";
-import { flushRecents, NAME, noteRecent, recents } from "./state";
+import { flushRecents, NAME, noteGuildUsage, noteRecent, recents } from "./state";
 import { discordSource, storeReport } from "./stores";
 import { navigatorState, NavigatorContent, NavigatorLayer, openNavigator } from "./ui";
 
@@ -55,7 +55,11 @@ function watchSelected(store: any) {
             if (typeof id !== "string" || id === last) return;
             last = id;
             const channel = find(byStoreName("ChannelStore"))?.getChannel?.(id);
-            if (isOpenable(channel)) noteRecent(channelKey(id));
+            if (isOpenable(channel)) {
+                noteRecent(channelKey(id));
+                // 自動のフォルダ「よく使う」のために、サーバーを開いた回数を数える
+                if (typeof channel.guild_id === "string") noteGuildUsage(channel.guild_id);
+            }
         } catch { }
     };
     store.addChangeListener(onChange);
