@@ -85,6 +85,20 @@ export function parseColor(value: string): Parsed | undefined {
     return undefined;
 }
 
+/**
+ * Discord に渡す色を 16 進（#rrggbb、半透明なら #rrggbbaa）にそろえる。
+ * Discord の色に透明度を足す関数（ColorUtils の hexWithOpacity）は 16 進しか読めず、
+ * rgba(…) を渡すと「Invalid hex color format」で落ちる（v0.0.33 の実機で、単色・写真のテーマのとき）。
+ * React Native は #rrggbbaa も読める。読めない色はそのまま返す
+ */
+export function toDiscordColor(value: string): string {
+    const parsed = parseColor(value);
+    if (!parsed) return value;
+    const hex = toHex(parsed.rgb);
+    if (parsed.alpha >= 1) return hex;
+    return hex + Math.round(Math.min(1, Math.max(0, parsed.alpha)) * 255).toString(16).padStart(2, "0");
+}
+
 function formatColor(rgb: number[], alpha: number) {
     if (alpha >= 1) return toHex(rgb);
     return rgba(toHex(rgb), alpha);

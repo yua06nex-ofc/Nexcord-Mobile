@@ -16,7 +16,7 @@ import { describeDeep, describeExports, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { isProxyLike, onModuleInitialized } from "../metro";
 import { tracked } from "../metro/hook";
-import { blend, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, TOKEN_MAP } from "./colors";
+import { blend, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, toDiscordColor, TOKEN_MAP } from "./colors";
 import { EXTRA_DEFAULTS, type ExtraSettings, imageActive, pickExtras, translucent } from "./extras";
 import { installFont, installRotation, themeRuntimeState } from "./runtime";
 import { discordGradientSuppressed, GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
@@ -143,33 +143,40 @@ function patchResolver(holder: Record<string, any>, where: string) {
         }
         return undefined;
     });
+    // 返す色は 16 進にそろえる（Discord の hexWithOpacity は rgba(…) を読めずに落ちる。toDiscordColor を見る）
     after(holder, "resolveSemanticColor", (args, result) => {
-        themeState.calls++;
-        if (!themeState.sample) themeState.sample = describeDeep(args, 2).slice(0, 300) + " → " + describeDeep(result, 1);
-        const name = tokenName(args[1]);
-        if (name && gradientActive()) {
-            const color = gradientTokenColor(name);
-            if (color) {
-                themeState.replaced++;
-                themeState.hits.add(name);
-                return color;
-            }
-        }
-        if (!palette || isLightTheme(args[0])) return undefined;
-        if (!name) {
-            themeState.unknown++;
-            if (!themeState.unknownSample) themeState.unknownSample = describeToken(args[1]);
-        }
-        const key = name ? TOKEN_MAP[name] : undefined;
-        if (!key) return byLook(name, result);
-        // Discord のグラデーション中は背景を透かす。ただし Nexcord の単色・写真のときは Discord のグラデーションを止めているので、Nexcord の色で塗る
-        if (BACKGROUND_KEYS.has(key) && isObject(args[2]) && args[2].gradient && !discordGradientSuppressed()) return undefined;
-        themeState.replaced++;
-        if (!themeState.hits.has(name!)) themeState.hits.add(name!);
-        return palette[key];
+        const color = replaceSemanticColor(args, result);
+        return typeof color === "string" ? toDiscordColor(color) : color;
     });
     themeState.resolver = `差し替え済み（${where}）`;
     log("info", "Discord の色を Nexcord テーマに差し替えました");
+}
+
+/** resolveSemanticColor の結果を Nexcord の色にする。変えないときは undefined */
+function replaceSemanticColor(args: unknown[], result: unknown): string | undefined {
+    themeState.calls++;
+    if (!themeState.sample) themeState.sample = describeDeep(args, 2).slice(0, 300) + " → " + describeDeep(result, 1);
+    const name = tokenName(args[1]);
+    if (name && gradientActive()) {
+        const color = gradientTokenColor(name);
+        if (color) {
+            themeState.replaced++;
+            themeState.hits.add(name);
+            return color;
+        }
+    }
+    if (!palette || isLightTheme(args[0])) return undefined;
+    if (!name) {
+        themeState.unknown++;
+        if (!themeState.unknownSample) themeState.unknownSample = describeToken(args[1]);
+    }
+    const key = name ? TOKEN_MAP[name] : undefined;
+    if (!key) return byLook(name, result);
+    // Discord のグラデーション中は背景を透かす。ただし Nexcord の単色・写真のときは Discord のグラデーションを止めているので、Nexcord の色で塗る
+    if (BACKGROUND_KEYS.has(key) && isObject(args[2]) && args[2].gradient && !discordGradientSuppressed()) return undefined;
+    themeState.replaced++;
+    if (!themeState.hits.has(name!)) themeState.hits.add(name!);
+    return palette[key];
 }
 
 /** 対応表にない名前は、色の見た目で変える。灰色に色味を付けない名前 */

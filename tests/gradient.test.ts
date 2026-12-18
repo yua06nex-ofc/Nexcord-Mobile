@@ -13,6 +13,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 import { colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, resample, rewritePreset } from "../src/js/theme/gradient";
+import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
 
 const DIST = new URL("../dist/nexcord.js", import.meta.url);
 
@@ -203,4 +204,44 @@ test("オフにすると、前に入れていたグラデーションを Discord
     vm.runInContext(FAKE_DISCORD, ctx2);
     assert.equal(JSON.stringify(ctx2.dispatched.map((a: any) => a.presetId)), "[null]");
     assert.equal(JSON.parse(saved["nexcord.settings"]).gradientApplied, false);
+});
+
+/** Discord 357.1 の ColorUtils の hexWithOpacity と同じ読み方（16 進でなければ投げる） */
+function discordHexWithOpacity(color: string, value: number) {
+    if (color.length === 7) return color + (value * 255 | 0).toString(16).padStart(2, "0").toUpperCase();
+    const hex = color.charAt(0) === "#" ? color.slice(1) : color;
+    if (![3, 4, 6, 8].includes(hex.length) || !/^[0-9a-f]+$/i.test(hex)) throw new Error("Invalid hex color format");
+    return "#" + hex;
+}
+
+test("Discord に渡す色は 16 進にそろえる（半透明は #rrggbbaa）", () => {
+    assert.equal(toDiscordColor("#1A2B3C"), "#1a2b3c");
+    assert.equal(toDiscordColor("rgba(10, 20, 30, 0.5)"), "#0a141e80");
+    assert.equal(toDiscordColor("rgb(255,255,255)"), "#ffffff");
+    assert.equal(toDiscordColor("#11223344"), "#11223344");
+    assert.equal(toDiscordColor("transparent"), "transparent", "読めない色はそのまま");
+    assert.throws(() => discordHexWithOpacity("rgba(10, 20, 30, 0.5)", 0.5), /Invalid hex color format/, "v0.0.33 で落ちた形");
+});
+
+test("単色・写真・グラデーションのどれでも、Discord が透明度を足せる色を返す", { skip }, () => {
+    const themes: Record<string, Record<string, unknown>> = {
+        単色: { preset: "sakura", gradient: false },
+        写真: { preset: "sakura", gradient: false, images: ["local:a.jpg"], activeImage: "local:a.jpg", panelOpacity: 60 },
+        グラデーション: { preset: "nexcord", gradient: true, gradientPreset: "sunset" },
+        自分の色: { preset: "custom", customBase: "#202030", customAccent: "#ff8800", gradient: false }
+    };
+    const contexts = [undefined, {}, { gradient: { id: 12 } }, { gradient: null }];
+    for (const [label, theme] of Object.entries(themes)) {
+        const { tokens } = boot(theme);
+        const resolve = (name: string, context: unknown) => tokens.default.internal.resolveSemanticColor("darker", tokens.tokenFor(name), context);
+        for (const name of Object.keys(TOKEN_MAP)) {
+            for (const context of contexts) {
+                const color = resolve(name, context);
+                assert.equal(typeof color, "string", `${label} ${name}`);
+                assert.doesNotThrow(() => discordHexWithOpacity(color, 0.5), `${label} ${name} ${JSON.stringify(context)} → ${color}`);
+            }
+        }
+        // v0.0.33 で落ちた組み合わせ：単色のとき、グラデーションの中の「押したときの背景」
+        if (label === "単色") assert.match(resolve("BACKGROUND_MODIFIER_HOVER", { gradient: { id: 12 } }), /^#[0-9a-f]{8}$/);
+    }
 });
