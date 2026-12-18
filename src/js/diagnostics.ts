@@ -13,7 +13,7 @@ import { entryState } from "./ui/settingsEntry";
 import { themeReport, themeState } from "./theme";
 import { messageEventsState } from "./api/messageEvents";
 import { crowdedPatches, patchDepthState } from "./api/patcher";
-import { condenseStack, sendStackLines, sendTargetsReport, sendTraceLines, sendTraceState } from "./api/sendTrace";
+import { condenseStack, crumbLines, nexcordLogLines, pressStackLines, savedTraceLines, sendStackLines, sendTargetsReport, sendTraceLines, sendTraceState } from "./api/sendTrace";
 import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
@@ -84,13 +84,35 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("送信の記録", `${sendTraceState.status}（sendMessage ${sendTraceState.sends} 回・エラー ${sendTraceState.errors} 回）`);
     for (const line of safe(() => sendTraceLines(), [] as string[])) lines.push(line);
     add("送信の部品", safe(() => sendTargetsReport(), "調べられない"));
+    const saved = safe(() => savedTraceLines(), [] as string[]);
+    if (saved.length) {
+        add("残した記録（アプリが落ちても残る）", "");
+        for (const line of saved) lines.push(line);
+    }
     const stackLines = safe(() => sendStackLines(), [] as string[]);
     if (stackLines.length) {
         add("エラーの呼び出し順", `${stackLines.filter(l => !l.startsWith("    ")).length} 件`);
         for (const line of stackLines) lines.push(line);
     }
+    const crumbs = safe(() => crumbLines(), [] as string[]);
+    if (crumbs.length) {
+        add("エラーの瞬間に動いていた処理", "");
+        for (const line of crumbs) lines.push(line);
+    }
+    const press = safe(() => pressStackLines(), [] as string[]);
+    if (press.length) {
+        add("送信を押したときの呼び出し順", "");
+        for (const line of press) lines.push(line);
+    }
+    const nexLogs = safe(() => nexcordLogLines(), [] as string[]);
+    if (nexLogs.length) {
+        add("Nexcord のログ（エラーと注意）", "");
+        for (const line of nexLogs) lines.push(line);
+    }
     add("包んだ関数の入れ子", `いちばん深く ${patchDepthState.max} 段・包んだ数 ${patchDepthState.patched}${patchDepthState.deep ? `・深くなったときの並び ${patchDepthState.deep}` : ""}`);
     for (const line of safe(() => condenseStack(patchDepthState.stack), [] as string[])) lines.push(`    ${line.slice(0, 200)}`);
+    const caught = Object.entries(patchDepthState.caught);
+    if (caught.length) add("包みで受け止めたエラー", caught.map(([m, n]) => `${m} ${n} 回`).join("、"));
     const crowded = safe(() => crowdedPatches(), [] as string[]);
     if (crowded.length) add("重なりの多いパッチ", crowded.join(" / "));
     add("モジュールの初期化の入れ子", `いちばん深く ${initDepthStats.max} 段${initDepthStats.chain ? `（内側 ${initDepthStats.chain}）` : ""}`);

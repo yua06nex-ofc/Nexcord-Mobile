@@ -12,6 +12,7 @@
 // 最後で importTracker の fileFinishedImporting("modules/…/X.tsx") を呼ぶ。そこを横取りして、
 // そのとき初期化中のモジュールにパスを付ける。
 
+import { crumb } from "../lib/crumbs";
 import { setProperty } from "../lib/props";
 
 export interface TrackedModule {
@@ -21,6 +22,8 @@ export interface TrackedModule {
     publicModule?: { exports?: unknown; };
     isInitialized: boolean;
     hasError: boolean;
+    /** 直前に動いた処理の記録に使う名前（読み込みが終わってパスが分かったら付け直す） */
+    crumbName?: string;
 }
 
 export const tracked = new Map<unknown, TrackedModule>();
@@ -126,20 +129,16 @@ function wrappedDefine(this: unknown, factory: unknown, moduleId: unknown, ...re
     }
     const record = mod;
 
-    // Metro は factory(global, require, importDefault, importAll, module, exports, dependencyMap) の順で、
-    // this なしで呼ぶ。こちらも同じ形で直接呼ぶ（apply を通すと、入れ子の初期化のたびに Hermes の
-    // ネイティブの段が 1 つ増え、深い入れ子で「native stack depth」のエラーになりやすい）
-    const run = factory as (...a: unknown[]) => unknown;
-    const wrappedFactory = typeof factory !== "function" ? factory : function (this: unknown, a: unknown, b: unknown, c: unknown, d: unknown, e: unknown, f: unknown, g: unknown) {
-        const moduleObject = e;
+    const wrappedFactory = typeof factory !== "function" ? factory : function (this: unknown, ...args: unknown[]) {
+        // Metro は factory(global, require, importDefault, importAll, module, exports, dependencyMap) の順で呼ぶ
+        const moduleObject = args[4];
         if (moduleObject && typeof moduleObject === "object") record.publicModule = moduleObject as TrackedModule["publicModule"];
         initializing.push(record);
         noteDepth();
+        crumb(record.crumbName ?? (record.crumbName = `読込 ${String(record.id)}`), initializing.length);
         let result: unknown;
         try {
-            result = arguments.length > 7 || (this !== undefined && this !== globalThis)
-                ? run.apply(this, Array.prototype.slice.call(arguments))
-                : run(a, b, c, d, e, f, g);
+            result = (factory as (...a: unknown[]) => unknown).apply(this, args);
         } catch (err) {
             record.hasError = true;
             throw err;
@@ -147,6 +146,8 @@ function wrappedDefine(this: unknown, factory: unknown, moduleId: unknown, ...re
             initializing.pop();
         }
         record.isInitialized = true;
+        if (record.filePath) record.crumbName = `読込 ${record.filePath.slice(record.filePath.lastIndexOf("/") + 1)}`;
+        crumb(`読込おわり ${record.crumbName?.slice(3) ?? String(record.id)}`, initializing.length + 1);
         if (pathStats.tracker === "未発見") {
             const exports = (record.publicModule as any)?.exports;
             const holder = typeof exports?.fileFinishedImporting === "function" ? exports

@@ -101,7 +101,7 @@ test("nexcord.js が Discord の後に動いても（古い tweak）壊れない
     vm.runInContext("__d(function(g,r,i,a,m,e){e.x=1},9,[]); if (__r(9).x !== 1) throw new Error('壊れた')", ctx);
 });
 
-test("モジュールの初期化は 7 つの引数でそのまま呼び、入れ子の深さを数える", { skip: !existsSync(DIST) && "dist/nexcord.js がありません" }, () => {
+test("モジュールの初期化は Metro と同じ引数と this で呼び、入れ子の深さを数える", { skip: !existsSync(DIST) && "dist/nexcord.js がありません" }, () => {
     const ctx: Record<string, unknown> = {
         console: { info: () => { }, warn: () => { }, error: () => { }, log: () => { } },
         __NEXCORD_NATIVE__: { tweakVersion: "0.0.18", safeMode: false, safeReason: "", bundleSource: "bundled", directory: "/tmp", loadPath: "bridgeless", showDiagnostics: false }
@@ -124,19 +124,4 @@ test("モジュールの初期化は 7 つの引数でそのまま呼び、入�
     const stats = (ctx.nexcord as any).metro.initDepthStats;
     assert.ok(stats.max >= 40, `深さ ${stats.max}`);
     assert.match(stats.chain, /M139\.tsx$/);
-});
-
-test("Metro が this なしで呼ぶときは、そのまま直接呼ぶ", { skip: !existsSync(DIST) && "dist/nexcord.js がありません" }, () => {
-    const ctx: Record<string, unknown> = {
-        console: { info: () => { }, warn: () => { }, error: () => { }, log: () => { } },
-        __NEXCORD_NATIVE__: { tweakVersion: "0.0.18", safeMode: false, safeReason: "", bundleSource: "bundled", directory: "/tmp", loadPath: "bridgeless", showDiagnostics: false }
-    };
-    ctx.globalThis = ctx;
-    vm.createContext(ctx);
-    vm.runInContext(readFileSync(DIST, "utf8"), ctx);
-    // 本物の Metro と同じく、factory を変数に取り出して this なしで呼ぶ
-    vm.runInContext(FAKE_METRO.replace("module.factory(global,", "var factory = module.factory; factory(global,"), ctx);
-    const exports = vm.runInContext(`__d(function (g, r, i, a, module, exports) { "use strict"; exports.args = arguments.length; exports.self = this === undefined; }, 7, []); __r(7)`, ctx) as { args: number; self: boolean; };
-    assert.equal(exports.args, 7);
-    assert.equal(exports.self, true);
 });

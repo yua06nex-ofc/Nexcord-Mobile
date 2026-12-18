@@ -15,9 +15,12 @@
 // 「RangeError: Maximum call stack size exceeded (native stack depth)」が出ていた。
 // どこで深くなったかを知るため、エラーの呼び出し順（スタック）を縮めて残す（最初の 3 つ）。
 
+import { crumb, crumbState, formatCrumbs, freezeCrumbs } from "../lib/crumbs";
 import { describeDeep } from "../lib/describe";
-import { byProps, tracked, waitFor } from "../metro";
-import { before, instead, patchCount } from "./patcher";
+import { recentLogs } from "../logger";
+import { byProps, initDepthStats, tracked, waitFor } from "../metro";
+import { before, instead, onPatchError, patchCount, patchDepthState } from "./patcher";
+import { getSettings, saveSettingsQuietly } from "./settings";
 
 const MAX_ENTRIES = 60;
 const entries: { at: number; text: string; count: number; }[] = [];
@@ -101,10 +104,106 @@ export function condenseStack(stack: unknown): string[] {
     return bottomFrames.length ? [...top, `…（全 ${all.length} 行）… ${bottomFrames.join(" ‹ ")}`] : top;
 }
 
-function keepStack(title: string, stack: unknown) {
+function keepStack(title: string, stack: unknown, important = false) {
     if (stacks.length >= MAX_STACKS) return;
     const frames = condenseStack(stack);
-    if (frames.length) stacks.push({ title, frames });
+    if (!frames.length) return;
+    stacks.push({ title, frames });
+    persist(title, important);
+}
+
+/** 送信を押したときの呼び出し順（Discord のどの関数を通って送信が始まったか） */
+const pressStacks: { title: string; frames: string[]; }[] = [];
+let draftClears = 0;
+
+function keepPressStack(title: string) {
+    if (pressStacks.length >= 3) return;
+    try {
+        const frames = condenseStack(new Error(title).stack);
+        if (frames.length) pressStacks.push({ title, frames });
+    } catch { }
+}
+
+/** 診断に出す、送信を押したときの呼び出し順 */
+export function pressStackLines(): string[] {
+    const lines: string[] = [];
+    for (const s of pressStacks) {
+        lines.push(`  ${s.title}`);
+        for (const f of s.frames) lines.push(`    ${f.slice(0, 200)}`);
+    }
+    return lines;
+}
+
+/** 診断に出す、エラーの瞬間に動いていた処理（Nexcord が包んだ関数と、Discord の部品の読み込み） */
+export function crumbLines(): string[] {
+    if (!crumbState.atError.length) return [];
+    return [`  ${crumbState.errorTitle}（古い順・最後がエラーの直前）`, ...formatCrumbs(crumbState.atError, 40).map(l => `    ${l.slice(0, 200)}`)];
+}
+
+/** 診断に出す、Nexcord 自身のエラーと注意のログ（新しいもの 10 件、1 行目だけ） */
+export function nexcordLogLines(): string[] {
+    return recentLogs()
+        .filter(l => / (ERROR|WARN) /.test(l))
+        .slice(-10)
+        .map(l => `  ${l.split("\n")[0].replace(/^\d{4}-\d\d-\d\dT/, "").slice(0, 220)}`);
+}
+
+// ---- アプリが落ちても次の起動で見られるように、記録を設定に残す ----
+// v0.0.39 では送信を押すとアプリが落ち、診断の記録（メモリの中）も消えた。
+// エラーが出たときに、記録を縮めて Nexcord の設定（NSUserDefaults）に書く。1 回の起動で 4 回まで。
+
+export const SAVED_TRACE_KEY = "lastSendTrace";
+const LAUNCHED_AT = Date.now();
+let saves = 0;
+let importantSaves = 0;
+
+export interface SavedTrace {
+    launchedAt: number;
+    at: number;
+    reason: string;
+    lines: string[];
+}
+
+/** いまの記録を縮めて残す行 */
+export function snapshotLines(): string[] {
+    const lines = [...sendTraceLines().slice(-20), ...sendStackLines().slice(0, 45)];
+    if (patchDepthState.deep) lines.push(`  包んだ関数の入れ子 ${patchDepthState.max} 段：${patchDepthState.deep}`);
+    for (const line of condenseStack(patchDepthState.stack).slice(0, 12)) lines.push(`    ${line}`);
+    const caught = Object.entries(patchDepthState.caught);
+    if (caught.length) lines.push(`  包みで受け止めたエラー：${caught.map(([m, n]) => `${m} ${n} 回`).join("、")}`);
+    lines.push(`  モジュールの初期化の入れ子 ${initDepthStats.max} 段${initDepthStats.chain ? `（内側 ${initDepthStats.chain}）` : ""}`);
+    for (const line of condenseStack(initDepthStats.stack).slice(0, 10)) lines.push(`    ${line}`);
+    const crumbs = crumbLines();
+    if (crumbs.length) lines.push("  エラーの瞬間に動いていた処理", ...crumbs);
+    const press = pressStackLines();
+    if (press.length) lines.push("  送信を押したときの呼び出し順", ...press);
+    const logs = nexcordLogLines();
+    if (logs.length) lines.push("  Nexcord のログ（エラーと注意）", ...logs);
+    return lines.map(l => l.slice(0, 220));
+}
+
+/** 記録を設定に残す。ふつうは 1 回の起動で 4 回まで。呼び出しが深すぎるエラーなど大事なものは、さらに 6 回まで */
+function persist(reason: string, important = false) {
+    if (important) {
+        if (importantSaves >= 6) return;
+        importantSaves++;
+    } else {
+        if (saves >= 4) return;
+        saves++;
+    }
+    try {
+        const saved: SavedTrace = { launchedAt: LAUNCHED_AT, at: Date.now(), reason: reason.slice(0, 160), lines: snapshotLines() };
+        saveSettingsQuietly(s => { s[SAVED_TRACE_KEY] = saved; });
+    } catch { }
+}
+
+/** 診断に出す、残した記録（前の起動のものか、この起動のものか） */
+export function savedTraceLines(): string[] {
+    let saved: SavedTrace | undefined;
+    try { saved = getSettings()[SAVED_TRACE_KEY] as SavedTrace | undefined; } catch { }
+    if (!saved || !Array.isArray(saved.lines) || typeof saved.at !== "number") return [];
+    const when = saved.launchedAt === LAUNCHED_AT ? "この起動" : "前の起動";
+    return [`  ${when}の ${time(saved.at)}：${saved.reason}`, ...saved.lines.map(l => `  ${l}`)];
 }
 
 /** 診断に出す、エラーの呼び出し順 */
@@ -163,6 +262,10 @@ export function sendTraceLines(): string[] {
 export function resetSendTraceForTesting() {
     entries.length = 0;
     stacks.length = 0;
+    pressStacks.length = 0;
+    draftClears = 0;
+    saves = 0;
+    importantSaves = 0;
     sendTraceState.sends = 0;
     sendTraceState.errors = 0;
 }
@@ -191,7 +294,8 @@ export function traceSendMessage(args: any[], original: (...a: any[]) => any) {
     } catch (err) {
         sendTraceState.errors++;
         traceSend(`送信：sendMessage がすぐにエラー ${errorText(err)}`);
-        keepStack(`送信のエラー ${errorText(err)}`, (err as { stack?: unknown; } | null)?.stack);
+        freezeCrumbs(`送信のエラー ${errorText(err)}`);
+        keepStack(`送信のエラー ${errorText(err)}`, (err as { stack?: unknown; } | null)?.stack, err instanceof RangeError);
         throw err;
     }
     if (out && typeof out.then === "function") {
@@ -224,6 +328,14 @@ export function traceDispatch(action: unknown) {
         if (parts.length) extra = `（${parts.join("・")}）`;
     }
     traceSend(`操作 ${type}${extra}`);
+    crumb(`操作 ${type}`, 0);
+    // 送信を押すと、Discord は下書きを空にして（DRAFT_SAVE）、返信の予定を消す（DELETE_PENDING_REPLY）。
+    // そのときの呼び出し順を残すと、Discord のどの関数が送信を始めたかが分かる
+    if (type === "DELETE_PENDING_REPLY") keepPressStack(`${type} のときの呼び出し順`);
+    else if (type === "DRAFT_SAVE" && a.draft === "" && draftClears < 1) {
+        draftClears++;
+        keepPressStack("DRAFT_SAVE（下書きを空にした）のときの呼び出し順");
+    }
 }
 
 function hookConsole(level: "error" | "warn") {
@@ -259,12 +371,17 @@ function hookGlobalErrors() {
     const wrap = (handler: any) => {
         if (typeof handler !== "function" || handler.__nexcordTrace) return handler;
         const wrapped = function (this: unknown, err: unknown, isFatal?: boolean) {
+            // 呼び出しが深すぎるエラーは、アプリを落とすほどのものではないので、致命的としては渡さない
+            const tooDeep = err instanceof RangeError && /call stack/i.test(err.message);
             try {
                 sendTraceState.errors++;
-                traceSend(`JS のエラー${isFatal ? "（致命的）" : ""} ${errorText(err)}`);
-                keepStack(`JS のエラー${isFatal ? "（致命的）" : ""} ${errorText(err)}`, (err as { stack?: unknown; } | null)?.stack);
+                const title = `JS のエラー${isFatal ? (tooDeep ? "（致命的→ふつうとして渡した）" : "（致命的）") : ""} ${errorText(err)}`;
+                traceSend(title);
+                freezeCrumbs(title);
+                keepStack(title, (err as { stack?: unknown; } | null)?.stack, true);
+                persist(title, true);
             } catch { }
-            return handler.call(this, err, isFatal);
+            return handler.call(this, err, tooDeep ? false : isFatal);
         };
         wrapped.__nexcordTrace = true;
         return wrapped;
@@ -280,6 +397,12 @@ function hookGlobalErrors() {
 
 /** 起動時に一度呼ぶ。Discord の部品が見つかったところから記録を始める */
 export function installSendTrace() {
+    // Nexcord の包みがエラーを受け止めたとき（ここで受け止めると、JS の全体の受け口には届かないことがある）
+    onPatchError((title, err) => {
+        traceSend(`Nexcord の包みが受け止めた ${title}`);
+        keepStack(title, (err as { stack?: unknown; } | null)?.stack, err instanceof RangeError);
+        persist(title, err instanceof RangeError);
+    });
     waitFor(byProps("sendMessage", "editMessage"), actions => {
         try {
             instead(actions, "sendMessage", (args, original) => traceSendMessage(args, original));

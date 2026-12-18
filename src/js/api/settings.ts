@@ -92,6 +92,15 @@ export function updateSettings(change: (settings: Settings) => void) {
     }
 }
 
+/**
+ * 設定を書き換えて保存するが、変わったことを知らせない（テーマの付け直しなどを起こさない）。
+ * エラーの記録を残すときに使う（エラーの途中で画面やテーマを動かさないように）
+ */
+export function saveSettingsQuietly(change: (settings: Settings) => void) {
+    change(getSettings());
+    save();
+}
+
 export function onSettingsChange(listener: () => void) {
     listeners.add(listener);
     return () => { listeners.delete(listener); };

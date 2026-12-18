@@ -9,10 +9,13 @@
 // v0.0.38 の実機で、送信を押すと「Maximum call stack size exceeded (native stack depth)」で止まった。
 // 呼び出しが深くなりすぎた場所を突き止めるため、包んだ関数の入れ子の深さを数え、深くなったときの
 // 並び（どの関数が何段重なったか）を 1 回だけ残す（数えるだけなので軽い）。
-// また、instead のパッチでエラーが出たとき、以前は元の処理をもう一度呼び直していた。元の処理の中で
-// 出たエラーまで呼び直すと、同じ処理が 2 回走る（送信なら 2 通）うえ、入れ子の各段で呼び直しが重なって
-// とても長く固まる。呼び直すのは、パッチ自身が元の処理を呼ぶ前に失敗したときだけにする。
+// instead のパッチでエラーが出たときは、ログに残して元の処理（内側）で続ける。
+// v0.0.39 で「元の処理の中で出たエラー」と「呼び出しが深すぎるエラー」を外へ出すようにしたところ、
+// エラーが Discord の外まで届いて、送信を押すとアプリが落ちた。そのため v0.0.38 までと同じ受け止め方に戻した。
+// ログは関数とエラーの種類ごとに 1 回だけにする（深い呼び出しで何度も受け止めると、ログを作るだけで固まるため）。
+// 受け止めた回数は診断に出す。
 
+import { crumb, freezeCrumbs } from "../lib/crumbs";
 import { setProperty } from "../lib/props";
 import { log } from "../logger";
 
@@ -39,7 +42,9 @@ export const patchDepthState = {
     /** 包んだ関数の数 */
     patched: 0,
     /** DEEP 段を超えたときの呼び出し順（生のスタック。診断で縮めて出す） */
-    stack: ""
+    stack: "",
+    /** instead のパッチでエラーを受け止めた関数と回数（「関数：エラーの種類」ごと） */
+    caught: {} as Record<string, number>
 };
 const DEEP = 48;
 const chain: string[] = [];
@@ -58,6 +63,13 @@ export function squeeze(names: string[], limit = 14): string {
     const head = out.slice(0, Math.ceil(limit / 2));
     const tail = out.slice(-Math.floor(limit / 2));
     return `${head.join(" › ")} › …${out.length - limit} 個… › ${tail.join(" › ")}`;
+}
+
+/** パッチがエラーを受け止めたときに知らせる先（送信の記録が、記録を残すのに使う） */
+const errorListeners = new Set<(title: string, err: unknown) => void>();
+export function onPatchError(listener: (title: string, err: unknown) => void) {
+    errorListeners.add(listener);
+    return () => { errorListeners.delete(listener); };
 }
 
 /** 包んだ関数の一覧（診断用：パッチが積み重なっていないかを見る） */
@@ -88,6 +100,7 @@ function getState(target: any, method: string): PatchState {
     const state: PatchState = { original: current, before: new Set(), after: new Set(), instead: [] };
     const patched = function (this: unknown, ...args: any[]) {
         chain.push(method);
+        crumb(method, chain.length);
         if (chain.length > patchDepthState.max) {
             patchDepthState.max = chain.length;
             if (chain.length >= DEEP && !patchDepthState.deep) {
@@ -114,17 +127,20 @@ function getState(target: any, method: string): PatchState {
                 for (const hook of state.instead) {
                     const next = call;
                     call = (...a: any[]) => {
-                        let entered = false;
-                        const inner = (...b: any[]) => {
-                            entered = true;
-                            return next(...b);
-                        };
                         try {
-                            return hook(a, inner);
+                            return hook(a, next);
                         } catch (err) {
-                            // 元の処理（内側）の中で出たエラーと、呼び出しが深すぎるエラーは、そのまま外へ（呼び直さない）
-                            if (entered || err instanceof RangeError) throw err;
-                            log("error", `instead パッチ（${method}）でエラー`, err);
+                            const key = `${method}：${err instanceof Error ? err.name : typeof err}`;
+                            const n = patchDepthState.caught[key] ?? 0;
+                            patchDepthState.caught[key] = n + 1;
+                            if (n === 0) {
+                                const title = `instead パッチ（${method}）で ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`;
+                                freezeCrumbs(title);
+                                log("error", `instead パッチ（${method}）でエラー`, err);
+                                for (const listener of errorListeners) {
+                                    try { listener(title, err); } catch { }
+                                }
+                            }
                             return next(...a);
                         }
                     };

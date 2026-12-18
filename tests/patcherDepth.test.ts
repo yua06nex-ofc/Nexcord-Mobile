@@ -11,38 +11,23 @@ import { test } from "node:test";
 
 import { crowdedPatches, instead, patchCount, patchDepthState, squeeze } from "../src/js/api/patcher";
 
-test("元の処理の中で出たエラーは、呼び直さずにそのまま外へ出す", () => {
+test("パッチでエラーが出たら、ログは 1 回だけにして元の処理で続け、受け止めた数を残す", () => {
     let calls = 0;
-    const target = { send(_x: number) { calls++; throw new Error("元の処理のエラー"); } };
-    const off = instead(target, "send", (args, original) => original(...args));
-    assert.throws(() => target.send(1), /元の処理のエラー/);
-    assert.equal(calls, 1, "元の処理は 1 回だけ");
-    off();
-});
-
-test("パッチ自身が元の処理を呼ぶ前に失敗したときは、元の処理で続ける", () => {
-    let calls = 0;
-    const target = { send(x: number) { calls++; return x * 2; } };
-    const off = instead(target, "send", () => { throw new Error("パッチの失敗"); });
+    const target = { deep() { calls++; return "ok"; } };
+    const off = instead(target, "deep", () => { throw new RangeError("Maximum call stack size exceeded (native stack depth)"); });
     const logged: unknown[] = [];
     const errorLog = console.error;
     console.error = (...a: unknown[]) => { logged.push(a[0]); };
     try {
-        assert.equal(target.send(4), 8);
+        assert.equal(target.deep(), "ok");
+        assert.equal(target.deep(), "ok");
     } finally {
         console.error = errorLog;
     }
-    assert.equal(calls, 1);
-    assert.ok(String(logged[0]).includes("instead パッチ（send）でエラー"));
-    off();
-});
-
-test("呼び出しが深すぎるエラーは呼び直さない", () => {
-    let calls = 0;
-    const target = { send() { calls++; return "ok"; } };
-    const off = instead(target, "send", () => { throw new RangeError("Maximum call stack size exceeded"); });
-    assert.throws(() => target.send(), RangeError);
-    assert.equal(calls, 0);
+    assert.equal(calls, 2);
+    assert.equal(patchDepthState.caught["deep：RangeError"], 2);
+    assert.equal(logged.length, 1, "ログは 1 回だけ");
+    assert.ok(String(logged[0]).includes("instead パッチ（deep）でエラー"));
     off();
 });
 

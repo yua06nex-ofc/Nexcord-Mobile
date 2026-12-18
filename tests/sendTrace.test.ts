@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { condenseFrames, condenseStack, resetSendTraceForTesting, sendTraceLines, sendTraceState, traceDispatch, traceSend, traceSendMessage } from "../src/js/api/sendTrace";
+import { condenseFrames, condenseStack, pressStackLines, resetSendTraceForTesting, savedTraceLines, sendTraceLines, sendTraceState, traceDispatch, traceSend, traceSendMessage } from "../src/js/api/sendTrace";
 
 const strip = (lines: string[]) => lines.map(l => l.replace(/^ {2}\d\d:\d\d:\d\d\.\d{3} /, ""));
 
@@ -69,4 +69,27 @@ test("Hermes のスタックを「関数名 @ファイル:列」に縮める", (
     ].join("\n");
     assert.deepEqual(condenseStack(stack), ["[patched @nexcord.js:2345 › inner @main.jsbundle:99] ×50", "onPress @main.jsbundle:500"]);
     assert.deepEqual(condenseStack(undefined), []);
+});
+
+test("エラーが出たら記録を設定に残し、診断で「この起動」として見せる", () => {
+    resetSendTraceForTesting();
+    traceSend("操作 DRAFT_SAVE");
+    const err = new RangeError("Maximum call stack size exceeded (native stack depth)");
+    err.stack = "RangeError: x\n    at loop (nexcord.js:1:10)\n    at loop (nexcord.js:1:10)\n    at onPress (main.jsbundle:1:5)";
+    assert.throws(() => traceSendMessage(["1", { content: "a" }], () => { throw err; }));
+    const saved = savedTraceLines();
+    assert.match(saved[0], /^ {2}この起動の \d\d:\d\d:\d\d\.\d{3}：送信のエラー RangeError/);
+    assert.ok(saved.some(l => l.includes("loop @nexcord.js:10 ×2")), saved.join("\n"));
+    assert.ok(saved.some(l => l.includes("操作 DRAFT_SAVE")));
+});
+
+test("送信を押したとき（下書きを空にした・返信の予定を消した）の呼び出し順を残す", () => {
+    resetSendTraceForTesting();
+    traceDispatch({ type: "DRAFT_SAVE", channelId: "1", draft: "途中の文" });
+    traceDispatch({ type: "DRAFT_SAVE", channelId: "1", draft: "" });
+    traceDispatch({ type: "DELETE_PENDING_REPLY", channelId: "1" });
+    const lines = pressStackLines();
+    const titles = lines.filter(l => !l.startsWith("    "));
+    assert.deepEqual(titles, ["  DRAFT_SAVE（下書きを空にした）のときの呼び出し順", "  DELETE_PENDING_REPLY のときの呼び出し順"]);
+    assert.ok(lines.some(l => l.includes("traceDispatch")), lines.join("\n"));
 });
