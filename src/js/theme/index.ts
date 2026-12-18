@@ -16,8 +16,9 @@ import { describeDeep, describeExports, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { isProxyLike, onModuleInitialized } from "../metro";
 import { tracked } from "../metro/hook";
-import { blend, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, toDiscordColor, TOKEN_MAP } from "./colors";
-import { EXTRA_DEFAULTS, type ExtraSettings, imageActive, pickExtras, translucent } from "./extras";
+import { blend, type ChatStyle, isChatStyle, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, toDiscordColor, TOKEN_MAP } from "./colors";
+import { EXTRA_DEFAULTS, type ExtraSettings, imageActive, overlayActive, pickExtras, translucent } from "./extras";
+import { chatRowsReport, installChatRows } from "./chatRows";
 import { installFont, installRotation, themeRuntimeState } from "./runtime";
 import { discordGradientSuppressed, GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
 
@@ -29,6 +30,8 @@ export interface ThemeSettings extends GradientSettings, ExtraSettings {
     preset: PresetName | "custom" | "discord";
     customBase: string;
     customAccent: string;
+    /** チャットの見た目（iOS 版だけ。共有コードには入らない） */
+    chatStyle: ChatStyle;
 }
 
 export const THEME_DEFAULTS: ThemeSettings = {
@@ -36,7 +39,8 @@ export const THEME_DEFAULTS: ThemeSettings = {
     ...EXTRA_DEFAULTS,
     preset: "nexcord",
     customBase: "#0f1530",
-    customAccent: "#6f86ff"
+    customAccent: "#6f86ff",
+    chatStyle: "glass"
 };
 
 /** 診断用 */
@@ -65,7 +69,9 @@ export const themeState = {
 export function themeSettings(): ThemeSettings {
     const saved = getSettings().theme;
     if (!isObject(saved)) return { ...THEME_DEFAULTS };
-    return { ...THEME_DEFAULTS, ...saved, ...pickExtras(saved) } as ThemeSettings;
+    const out = { ...THEME_DEFAULTS, ...saved, ...pickExtras(saved) } as ThemeSettings;
+    if (!isChatStyle(out.chatStyle)) out.chatStyle = THEME_DEFAULTS.chatStyle;
+    return out;
 }
 
 /** いまの設定のパレット。Discord の色のままにするときは null。背景の画像を使うときは、背景の色を透かす */
@@ -77,13 +83,13 @@ export function currentPalette(): Palette | null {
 
 /** 透かさないパレット（Nexcord の設定画面の色に使う） */
 export function solidPalette(): Palette | null {
-    const { preset, customBase, customAccent } = themeSettings();
+    const { preset, customBase, customAccent, chatStyle } = themeSettings();
     if (preset === "discord") return null;
     if (preset === "custom") {
-        return makePalette(isHexColor(customBase) ? customBase : PRESETS.nexcord.base, isHexColor(customAccent) ? customAccent : PRESETS.nexcord.accent);
+        return makePalette(isHexColor(customBase) ? customBase : PRESETS.nexcord.base, isHexColor(customAccent) ? customAccent : PRESETS.nexcord.accent, chatStyle);
     }
     const p = PRESETS[preset as PresetName] ?? PRESETS.nexcord;
-    return makePalette(p.base, p.accent);
+    return makePalette(p.base, p.accent, chatStyle);
 }
 
 let palette: Palette | null = null;
@@ -172,11 +178,14 @@ function replaceSemanticColor(args: unknown[], result: unknown): string | undefi
     }
     const key = name ? TOKEN_MAP[name] : undefined;
     if (!key) return byLook(name, result);
-    // Discord のグラデーション中は背景を透かす。ただし Nexcord の単色・写真のときは Discord のグラデーションを止めているので、Nexcord の色で塗る
+    // Discord のグラデーション中は背景を透かす（写真のときも、Discord にはグラデーションと見せて透かす）。ただし Nexcord の単色のときは Discord のグラデーションを止めているので、Nexcord の色で塗る
     if (BACKGROUND_KEYS.has(key) && isObject(args[2]) && args[2].gradient && !discordGradientSuppressed()) return undefined;
+    // チャットの見た目が「Discord のまま」のときは、チャットの色は空（Discord の色を使う）
+    const color = palette[key];
+    if (!color) return undefined;
     themeState.replaced++;
     if (!themeState.hits.has(name!)) themeState.hits.add(name!);
-    return palette[key];
+    return color;
 }
 
 /** 対応表にない名前は、色の見た目で変える。灰色に色味を付けない名前 */
@@ -306,6 +315,12 @@ export function installTheme() {
     } catch (err) {
         log("error", "フォントか背景の画像を組み込めませんでした", err);
     }
+    // チャットの見た目（メンションの行の左の線）。テーマが Discord 標準か、チャットが「Discord のまま」なら何もしない
+    try {
+        if (palette?.mention) installChatRows(() => palette);
+    } catch (err) {
+        log("error", "チャットの見た目を組み込めませんでした", err);
+    }
     let namesDone = false;
     let resolverDone = false;
     let rawDone = false;
@@ -363,7 +378,9 @@ export function themeReport() {
     ];
     lines.push(gradientReport());
     const t = themeSettings();
-    lines.push(`  背景の画像: ${imageActive(t) ? `使っている（${t.images.length} 枚、暗さ ${t.dim}%、ぼかし ${t.blur}px、パネル ${t.panelOpacity}%）` : t.images.length ? `${t.images.length} 枚あるが使っていない` : "なし"} / 切り替え ${themeRuntimeState.rotation} / フォント ${themeRuntimeState.font}`);
+    lines.push(`  チャットの見た目: ${t.chatStyle}`);
+    lines.push(chatRowsReport());
+    lines.push(`  背景の画像: ${imageActive(t) ? `使っている（${t.images.length} 枚、暗さ ${t.dim}%、ぼかし ${t.blur}px、パネル ${t.panelOpacity}%${overlayActive(t) ? `、グラデーションを ${t.gradientOverlay}% 重ねる` : ""}）` : t.images.length ? `${t.images.length} 枚あるが使っていない` : "なし"} / 切り替え ${themeRuntimeState.rotation} / フォント ${themeRuntimeState.font}`);
     if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
     lines.push(`  見た目で変えた色: 青紫→アクセント ${themeState.brandTinted} 回、灰色→色付け ${themeState.neutralTinted} 回`);
     if (themeState.brandNames.size) lines.push(`    青紫だった名前: ${[...themeState.brandNames].join(",")}`);

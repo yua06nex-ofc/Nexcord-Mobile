@@ -8,12 +8,15 @@
 
 // Discord の画面の後ろに、テーマの背景の画像を敷く。Discord の背景の色はテーマが透かすので、画像が見える。
 // 画像を暗くするのは黒い幕、ぼかしは React Native の Image の blurRadius で行う。
+// 写真の上にグラデーションを重ねるとき（Windows 版の gradientOverlay）は、幕の上にグラデーションを薄く重ねる。
 
 import { onSettingsChange } from "../api/settings";
 import { solidPalette, themeSettings } from "../theme";
 import { mix } from "../theme/colors";
-import { imageActive } from "../theme/extras";
+import { imageActive, overlayActive } from "../theme/extras";
+import { gradientColorsFor } from "../theme/gradient";
 import { imageUri } from "../native/media";
+import { GradientFill } from "./icons";
 import { getReact, getReactNative, h } from "./react";
 
 const RESIZE: Record<string, string> = { cover: "cover", contain: "contain", tile: "repeat", center: "center" };
@@ -47,6 +50,11 @@ export function ThemeBackground() {
         <View pointerEvents="none" style={{ ...fill, backgroundColor: backdrop }}>
             {fade ? h(Animated.View, { style: { ...fill, opacity: fade } }, image) : image}
             <View style={{ ...fill, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
+            {overlayActive(theme) ? (
+                <View style={{ ...fill, opacity: Math.min(0.8, theme.gradientOverlay / 100) }}>
+                    <GradientFill colors={gradientColorsFor(theme)} angle={theme.gradientAngle} />
+                </View>
+            ) : null}
         </View>
     );
 }

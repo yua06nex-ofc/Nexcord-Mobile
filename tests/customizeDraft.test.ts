@@ -90,6 +90,10 @@ test("下書き：写真の種類を選んで写真がまだないときは、�
     pickMode("gradient");
     assert.equal(draftMode(), "gradient");
     assert.equal(draftTheme().gradient, true);
+    pickMode("mix");
+    assert.equal(draftMode(), "mix");
+    assert.equal(draftStatus(), "写真を選んでください", "写真＋グラデーションでも写真が要る");
+    assert.equal(draftTheme().gradientOverlay, 45);
 });
 
 test("下書き：アイコンはいまのアイコンと違うときだけ下書きになる", () => {

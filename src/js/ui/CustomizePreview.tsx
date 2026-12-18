@@ -7,16 +7,18 @@
  * 形は Nexcord-Settings-Kit のプレビューに合わせてある。
  */
 
-// カスタマイズの画面の上の見本。チャットの頭・メッセージ・添付・下のタブを、選んでいる下書きの色・背景・フォントで描く
+// カスタマイズの画面の上の見本。チャットの頭・メッセージ・添付・メンションの行・リアクション・入力欄を、
+// 選んでいる下書きの色・背景・フォント・チャットの見た目で描く
 // （Discord 全体には、保存して再読み込みしたときに反映される）。アイコンのタブでは、ホーム画面のアイコンを大きく出す。
 
 import type { ThemeSettings } from "../theme";
 import { mix } from "../theme/colors";
+import { overlayActive } from "../theme/extras";
 import { gradientColorsFor } from "../theme/gradient";
 import { APP_ICONS, iconPreviewUri } from "../native/appIcon";
 import { imageUri } from "../native/media";
-import { backgroundMode, MODE_LABELS, themeColors, themeName } from "./customizeModel";
-import { GradientFill, Icon, type IconName } from "./icons";
+import { backgroundMode, type ChatLook, chatLook, MODE_LABELS, themeColors, themeName, usesPhoto } from "./customizeModel";
+import { GradientFill, Icon } from "./icons";
 import { COLORS } from "./panelColors";
 import { getReactNative, h } from "./react";
 
@@ -27,11 +29,16 @@ function Backdrop(props: { theme: ThemeSettings; base: string; }) {
     const { View, Image } = getReactNative();
     const { theme } = props;
     const mode = backgroundMode(theme);
-    if (mode === "photo" && Image) {
+    if (usesPhoto(mode) && Image) {
         return (
             <View style={{ ...FILL, backgroundColor: mix(props.base, "black", 0.4) }}>
                 {h(Image, { source: { uri: imageUri(theme.activeImage) }, resizeMode: theme.imageFit === "contain" ? "contain" : "cover", blurRadius: theme.blur > 0 ? theme.blur / 2 : undefined, style: { width: "100%", height: "100%" } })}
                 <View style={{ ...FILL, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
+                {overlayActive(theme) ? (
+                    <View style={{ ...FILL, opacity: Math.min(0.8, theme.gradientOverlay / 100) }}>
+                        <GradientFill colors={gradientColorsFor(theme)} angle={theme.gradientAngle} />
+                    </View>
+                ) : null}
             </View>
         );
     }
@@ -48,7 +55,7 @@ function Avatar(props: { letter: string; color: string; ink: string; round?: boo
     );
 }
 
-function Message(props: { name: string; time: string; text: string; avatar: unknown; font?: string; spacing: number; children?: unknown; }) {
+function Message(props: { name: string; time: string; text: unknown; avatar: unknown; font?: string; spacing: number; children?: unknown; }) {
     const { View, Text } = getReactNative();
     return (
         <View style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 10 }}>
@@ -60,6 +67,72 @@ function Message(props: { name: string; time: string; text: string; avatar: unkn
                 </View>
                 <Text style={{ color: "#f8f4f4", fontSize: 14, lineHeight: 21, marginTop: 1, fontFamily: props.font, letterSpacing: props.spacing ? props.spacing / 100 * 14 : undefined }}>{props.text}</Text>
                 {props.children}
+            </View>
+        </View>
+    );
+}
+
+/** メンションされた行（左の線と、うっすらとした地） */
+function MentionBand(props: { look: ChatLook; children?: unknown; }) {
+    const { View } = getReactNative();
+    return (
+        <View style={{ marginHorizontal: -12, paddingLeft: 10, paddingRight: 12, paddingTop: 6, marginBottom: 6, backgroundColor: props.look.mention, borderLeftWidth: 2, borderLeftColor: props.look.gutter }}>
+            {props.children}
+        </View>
+    );
+}
+
+/** リアクションの札（押したものはアクセントの枠） */
+function Reaction(props: { look: ChatLook; emoji: string; count: number; mine?: boolean; }) {
+    const { View, Text } = getReactNative();
+    const { look } = props;
+    return (
+        <View style={{ flexDirection: "row", alignItems: "center", height: 22, paddingHorizontal: 7, marginRight: 5, borderRadius: 7, borderWidth: 1, borderColor: props.mine ? look.reactedBorder : look.reactionBorder, backgroundColor: props.mine ? look.reacted : look.reaction }}>
+            <Text style={{ fontSize: 11 }}>{props.emoji}</Text>
+            <Text style={{ color: props.mine ? look.reactedText : "rgba(240, 234, 238, 0.8)", fontSize: 10, fontWeight: "700", marginLeft: 4 }}>{props.count}</Text>
+        </View>
+    );
+}
+
+/** 入力欄（半透明の地と、入力中に光る枠） */
+function InputBar(props: { look: ChatLook; font?: string; }) {
+    const { View, Text } = getReactNative();
+    const { look } = props;
+    return (
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 10, paddingTop: 6, paddingBottom: 10 }}>
+            <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: look.reaction, marginRight: 7 }}>
+                <Icon name="plus" size={15} color="#f1edf1" />
+            </View>
+            <View style={{ flex: 1, height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: look.inputBorderActive, backgroundColor: look.input, flexDirection: "row", alignItems: "center", paddingLeft: 13, paddingRight: 4 }}>
+                <Text numberOfLines={1} style={{ flex: 1, color: "rgba(240, 234, 238, 0.55)", fontSize: 12, fontFamily: props.font }}>#ラウンジ へメッセージ</Text>
+                <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: look.send }}>
+                    <Text style={{ color: "#ffffff", fontSize: 14, fontWeight: "800", marginTop: -1 }}>↑</Text>
+                </View>
+            </View>
+        </View>
+    );
+}
+
+/** チャットの見た目の札の小さな見本（メンションの行・リアクション・入力欄） */
+export function ChatSample(props: { theme: ThemeSettings; }) {
+    const { View } = getReactNative();
+    const { base } = themeColors(props.theme);
+    const look = chatLook(props.theme);
+    const line = (width: string, opacity: number) => <View style={{ width, height: 3, borderRadius: 2, backgroundColor: "#f1edf1", opacity, marginBottom: 3 }} />;
+    return (
+        <View style={{ width: 104, height: 70, borderRadius: 8, overflow: "hidden", backgroundColor: base, paddingTop: 7 }}>
+            <View style={{ paddingLeft: 7, paddingRight: 8, paddingVertical: 5, backgroundColor: look.mention, borderLeftWidth: 2, borderLeftColor: look.gutter }}>
+                <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 3 }}>
+                    <View style={{ width: 20, height: 7, borderRadius: 3, backgroundColor: look.mentionPill, marginRight: 4 }} />
+                    {line("40%", 0.55)}
+                </View>
+                <View style={{ flexDirection: "row" }}>
+                    <View style={{ width: 16, height: 8, borderRadius: 3, borderWidth: 1, borderColor: look.reactedBorder, backgroundColor: look.reacted, marginRight: 3 }} />
+                    <View style={{ width: 13, height: 8, borderRadius: 3, borderWidth: 1, borderColor: look.reactionBorder, backgroundColor: look.reaction }} />
+                </View>
+            </View>
+            <View style={{ position: "absolute", left: 6, right: 6, bottom: 6, height: 15, borderRadius: 8, borderWidth: 1, borderColor: look.inputBorderActive, backgroundColor: look.input, alignItems: "flex-end", justifyContent: "center", paddingRight: 2 }}>
+                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: look.send }} />
             </View>
         </View>
     );
@@ -82,25 +155,6 @@ function Attachment(props: { accent: string; font?: string; }) {
     );
 }
 
-const APP_TABS: { icon: IconName; label: string; }[] = [
-    { icon: "home", label: "ホーム" }, { icon: "chat", label: "チャット" }, { icon: "activity", label: "通知" }, { icon: "profile", label: "プロフィール" }
-];
-
-function AppBar(props: { accent: string; }) {
-    const { View, Text } = getReactNative();
-    return (
-        <View style={{ flexDirection: "row", backgroundColor: BAR, borderTopWidth: 1, borderTopColor: "rgba(255, 255, 255, 0.11)" }}>
-            {APP_TABS.map(tab => {
-                const active = tab.label === "チャット";
-                const color = active ? props.accent : "#d2ccd0";
-                return h(View, { key: tab.label, style: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 46 } },
-                    <Icon name={tab.icon} size={19} color={color} active={active} />,
-                    <Text style={{ color, fontSize: 9, marginTop: 2, fontWeight: active ? "700" : "500" }}>{tab.label}</Text>);
-            })}
-        </View>
-    );
-}
-
 /** 見出しの右の「● LIVE」 */
 function LiveFlag() {
     const { View, Text } = getReactNative();
@@ -117,6 +171,7 @@ function ChatStage(props: { theme: ThemeSettings; }) {
     const { View, Text } = getReactNative();
     const { theme } = props;
     const { base, accent } = themeColors(theme);
+    const look = chatLook(theme);
     const font = theme.font || undefined;
     return (
         <View style={{ borderRadius: 12, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.16)", backgroundColor: base }}>
@@ -129,9 +184,17 @@ function ChatStage(props: { theme: ThemeSettings; }) {
                 <Message name="ゆづき" time="20:14" text="夜に聴くプレイリスト、つくったよ。" font={font} spacing={theme.fontSpacing} avatar={<Avatar letter="Y" color="#ebc8be" ink="#262027" />}>
                     <Attachment accent={accent} font={font} />
                 </Message>
-                <Message name="そら" time="20:15" text="ありがとう。あとで聴いてみるね。" font={font} spacing={theme.fontSpacing} avatar={<Avatar letter="S" color="#c7d5ca" ink="#253a37" round />} />
+                <MentionBand look={look}>
+                    <Message name="そら" time="20:15" font={font} spacing={theme.fontSpacing} avatar={<Avatar letter="S" color="#c7d5ca" ink="#253a37" round />}
+                        text={[<Text key="m" style={{ color: look.mentionText, backgroundColor: look.mentionPill, fontWeight: "700" }}> @あなた </Text>, " 今夜いっしょに聴こう"]}>
+                        <View style={{ flexDirection: "row", marginTop: 5 }}>
+                            <Reaction look={look} emoji="🌙" count={3} mine />
+                            <Reaction look={look} emoji="✨" count={1} />
+                        </View>
+                    </Message>
+                </MentionBand>
             </View>
-            <AppBar accent={accent} />
+            <InputBar look={look} font={font} />
         </View>
     );
 }

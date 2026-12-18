@@ -13,7 +13,7 @@ import { currentAppIcon, setAppIcon } from "../native/appIcon";
 import { deleteLocalImage, isLocalImage } from "../native/media";
 import { themeSettings, type ThemeSettings } from "../theme";
 import { imageActive } from "../theme/extras";
-import { backgroundMode, type BackgroundMode, modePatch } from "./customizeModel";
+import { backgroundMode, type BackgroundMode, modePatch, usesPhoto } from "./customizeModel";
 
 let patch: Partial<ThemeSettings> = {};
 let icon: string | null = null;
@@ -74,7 +74,7 @@ export function hasDraft() {
 export function draftStatus() {
     if (status) return status;
     if (saving) return "保存しています…";
-    if (draftMode() === "photo" && !imageActive(draftTheme())) return "写真を選んでください";
+    if (usesPhoto(draftMode()) && !imageActive(draftTheme())) return "写真を選んでください";
     return hasDraft() ? "未保存の変更があります" : "保存した設定を使っています";
 }
 

@@ -151,11 +151,63 @@ export interface Palette {
     bg0: string; bg1: string; bg2: string; bg3: string; bg4: string;
     float: string; input: string; hover: string;
     accent: string; accentHover: string; accentActive: string; accentText: string;
+    // チャットの色（iOS 版だけ。空の文字は「Discord の色のまま」）
+    mention: string; mentionHover: string; highlight: string; highlightHover: string;
+    mentionPill: string; mentionText: string; spine: string;
+    chatInput: string; chatInputActive: string; chatInputBorder: string; chatInputBorderActive: string;
+    reaction: string; reactionBorder: string; reacted: string; reactedBorder: string; reactedText: string;
+}
+
+/**
+ * チャットの見た目。ガラス：半透明の入力欄とやわらかいアクセント / くっきり：アクセントを濃く /
+ * discord：チャットの色は Discord のまま（背景の色とアクセントだけテーマにする）
+ */
+export type ChatStyle = "glass" | "vivid" | "discord";
+export const CHAT_STYLES: readonly ChatStyle[] = ["glass", "vivid", "discord"];
+
+export function isChatStyle(value: unknown): value is ChatStyle {
+    return typeof value === "string" && (CHAT_STYLES as readonly string[]).includes(value);
+}
+
+/** チャットの色の名前（Palette の中の） */
+export type ChatKey = "mention" | "mentionHover" | "highlight" | "highlightHover" | "mentionPill" | "mentionText" | "spine"
+    | "chatInput" | "chatInputActive" | "chatInputBorder" | "chatInputBorderActive"
+    | "reaction" | "reactionBorder" | "reacted" | "reactedBorder" | "reactedText";
+export const CHAT_KEYS: readonly ChatKey[] = [
+    "mention", "mentionHover", "highlight", "highlightHover", "mentionPill", "mentionText", "spine",
+    "chatInput", "chatInputActive", "chatInputBorder", "chatInputBorderActive",
+    "reaction", "reactionBorder", "reacted", "reactedBorder", "reactedText"
+];
+
+/** チャットの色（メンションされた行・@ の札・スレッドの線・入力欄・リアクション）をテーマから作る */
+export function chatColors(base: string, accent: string, style: ChatStyle = "glass"): Record<ChatKey, string> {
+    if (style === "discord") return Object.fromEntries(CHAT_KEYS.map(key => [key, ""])) as Record<ChatKey, string>;
+    const vivid = style === "vivid";
+    const lift = (amount: number) => mix(base, "white", amount);
+    return {
+        mention: rgba(accent, vivid ? 0.22 : 0.13),
+        mentionHover: rgba(accent, vivid ? 0.3 : 0.19),
+        highlight: rgba(accent, vivid ? 0.16 : 0.09),
+        highlightHover: rgba(accent, vivid ? 0.22 : 0.14),
+        mentionPill: rgba(accent, vivid ? 0.38 : 0.24),
+        mentionText: mix(accent, "white", vivid ? 0.62 : 0.5),
+        spine: rgba(mix(accent, "white", 0.2), vivid ? 0.75 : 0.45),
+        chatInput: rgba(lift(0.1), vivid ? 0.86 : 0.74),
+        chatInputActive: rgba(lift(0.13), 0.92),
+        chatInputBorder: rgba(accent, vivid ? 0.48 : 0.24),
+        chatInputBorderActive: rgba(accent, vivid ? 0.95 : 0.68),
+        reaction: rgba(lift(0.1), 0.7),
+        reactionBorder: rgba(lift(0.32), 0.32),
+        reacted: rgba(accent, vivid ? 0.34 : 0.2),
+        reactedBorder: rgba(accent, vivid ? 0.95 : 0.72),
+        reactedText: mix(accent, "white", 0.55)
+    };
 }
 
 /** 背景色とアクセント色から、Discord の各部分の色を作る（Windows 版の render と同じ割合） */
-export function makePalette(base: string, accent: string): Palette {
+export function makePalette(base: string, accent: string, chat: ChatStyle = "glass"): Palette {
     return {
+        ...chatColors(base, accent, chat),
         bg0: mix(base, "black", 0.28),
         bg1: mix(base, "black", 0.14),
         bg2: base,
@@ -239,5 +291,28 @@ export const TOKEN_MAP: Record<string, keyof Palette> = {
     REDESIGN_BUTTON_PRIMARY_HOVER_BACKGROUND: "accentHover",
     REDESIGN_BUTTON_PRIMARY_PRESSED_BACKGROUND: "accentActive",
     TEXT_BRAND: "accentText",
-    TEXT_LINK: "accentText"
+    TEXT_LINK: "accentText",
+
+    // チャット（v0.0.36。Discord 357.1 の JS の束にある名前と、前の版の名前）
+    MESSAGE_MENTIONED_BACKGROUND_DEFAULT: "mention",
+    MESSAGE_MENTIONED_BACKGROUND_HOVER: "mentionHover",
+    BACKGROUND_MENTIONED: "mention",
+    BACKGROUND_MENTIONED_HOVER: "mentionHover",
+    MESSAGE_HIGHLIGHT_BACKGROUND_DEFAULT: "highlight",
+    MESSAGE_HIGHLIGHT_BACKGROUND_HOVER: "highlightHover",
+    BACKGROUND_MESSAGE_HIGHLIGHT: "highlight",
+    BACKGROUND_MESSAGE_HIGHLIGHT_HOVER: "highlightHover",
+    MENTION_BACKGROUND: "mentionPill",
+    MENTION_FOREGROUND: "mentionText",
+    THREAD_CHANNEL_SPINE_DEFAULT: "spine",
+    MOBILE_CHATINPUT_BACKGROUND_DEFAULT: "chatInput",
+    MOBILE_CHATINPUT_BACKGROUND_ACTIVE: "chatInputActive",
+    MOBILE_CHATINPUT_BORDER_DEFAULT: "chatInputBorder",
+    MOBILE_CHATINPUT_BORDER_ACTIVE: "chatInputBorderActive",
+    REDESIGN_CHAT_INPUT_BACKGROUND: "chatInput",
+    REACTION_BACKGROUND_DEFAULT: "reaction",
+    REACTION_BORDER_DEFAULT: "reactionBorder",
+    REACTION_BACKGROUND_REACTED_DEFAULT: "reacted",
+    REACTION_BORDER_REACTED_DEFAULT: "reactedBorder",
+    REACTION_TEXT_REACTED_DEFAULT: "reactedText"
 };

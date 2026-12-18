@@ -9,8 +9,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PRESETS } from "../src/js/theme/colors";
-import { backgroundMode, DISCORD_COLORS, gradientBands, modePatch, themeColors, themeName, visibleKeys } from "../src/js/ui/customizeModel";
+import { chatColors, CHAT_KEYS, PRESETS } from "../src/js/theme/colors";
+import { backgroundMode, chatLook, DISCORD_COLORS, gradientBands, modePatch, themeColors, themeName, usesPhoto, visibleKeys } from "../src/js/ui/customizeModel";
 
 test("テーマの色", () => {
     assert.deepEqual(themeColors({ preset: "discord", customBase: "", customAccent: "" }), DISCORD_COLORS);
@@ -66,4 +66,34 @@ test("プレビューのグラデーション", () => {
     assert.equal(three[2], "#ff0000");
     assert.equal(three[4], "#ffffff");
     assert.equal(gradientBands(["ちがう"], 180, 4).bands.length, 4, "色が読めなくても落ちない");
+});
+
+test("写真＋グラデーション：写真・グラデーション・重ねる濃さがそろったとき（Windows 版と同じ）", () => {
+    const base = { preset: "sakura", gradient: true, images: ["a.jpg"], activeImage: "a.jpg" };
+    assert.equal(backgroundMode({ ...base, gradientOverlay: 45 }), "mix");
+    assert.equal(backgroundMode({ ...base, gradientOverlay: 0 }), "photo", "重ねる濃さが 0 なら写真だけ");
+    assert.equal(backgroundMode({ ...base, gradient: false, gradientOverlay: 45 }), "photo");
+    assert.equal(backgroundMode({ ...base, activeImage: "", gradientOverlay: 45 }), "gradient", "写真がなければグラデーション");
+    assert.equal(backgroundMode({ ...base, preset: "discord", gradientOverlay: 45 }), "gradient", "Discord 標準では写真を使わない");
+    assert.ok(usesPhoto("mix") && usesPhoto("photo") && !usesPhoto("gradient"));
+
+    assert.deepEqual(modePatch("mix", { images: ["a.jpg"], activeImage: "", gradientOverlay: 0 }), { gradient: true, activeImage: "a.jpg", gradientOverlay: 45 }, "はじめは 45% で重ねる");
+    assert.deepEqual(modePatch("mix", { images: ["a.jpg"], activeImage: "a.jpg", gradientOverlay: 30 }), { gradient: true, activeImage: "a.jpg", gradientOverlay: 30 }, "前の濃さを使う");
+    assert.deepEqual(modePatch("photo", { images: ["a.jpg"], activeImage: "a.jpg", gradientOverlay: 30 }), { gradient: false, activeImage: "a.jpg" }, "写真だけに戻しても濃さは残す");
+});
+
+test("チャットの色：アクセントからメンション・入力欄・リアクションの色を作り、「Discord のまま」なら空", () => {
+    const glass = chatColors("#2a1720", "#ff8fb1", "glass");
+    const vivid = chatColors("#2a1720", "#ff8fb1", "vivid");
+    assert.equal(glass.mention, "rgba(255, 143, 177, 0.13)");
+    assert.equal(vivid.mention, "rgba(255, 143, 177, 0.22)", "くっきりは濃く");
+    assert.match(glass.chatInputBorderActive, /^rgba\(255, 143, 177, /);
+    for (const key of CHAT_KEYS) assert.ok(glass[key], key);
+    const off = chatColors("#2a1720", "#ff8fb1", "discord");
+    for (const key of CHAT_KEYS) assert.equal(off[key], "", key);
+
+    const look = chatLook({ preset: "sakura", customBase: "", customAccent: "", chatStyle: "glass" });
+    assert.equal(look.gutter, PRESETS.sakura.accent, "メンションの線はアクセント");
+    assert.equal(chatLook({ preset: "sakura", customBase: "", customAccent: "", chatStyle: "discord" }).gutter, "#f0b232", "Discord のままは黄色");
+    assert.equal(chatLook({ preset: "discord", customBase: "", customAccent: "", chatStyle: "vivid" }).gutter, "#f0b232", "Discord 標準のテーマも黄色");
 });

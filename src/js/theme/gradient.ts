@@ -10,14 +10,21 @@
 // 色の名前の変換（theme/index.ts）で Nexcord の色を返す。そのうえで Discord の
 // UPDATE_BACKGROUND_GRADIENT_PRESET を流して、このプリセットを使わせる。
 // 流すのはこの iPhone の中だけの操作で、アカウントの設定は変えない。
+//
+// 写真の背景も、この仕組みで出す（v0.0.36 から）。Discord はグラデーションテーマを使っているときだけ
+// チャットや一覧の地を透かす（isNextScreenTransparent・useIsUsingClientTheme）。v0.0.35 までは写真のとき
+// Discord のグラデーションを止めていたので、DM やメッセージの一覧の地が Discord の灰色（#1c1c1c）で塗られ、
+// 後ろに敷いた写真が見えなかった。写真のときは、Discord にはグラデーションを使っていると見せたまま、
+// グラデーションを描く部品（ThemedGradient）だけを透明な箱に差し替えて、後ろの写真（ThemeBackground）を見せる。
 
 import { after, before, instead } from "../api/patcher";
 import { getSettings, updateSettings } from "../api/settings";
-import { imageActive } from "./extras";
+import { imageActive, pickExtras } from "./extras";
 import { describeDeep, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { byProps, isProxyLike, waitFor, waitForFilePath } from "../metro";
-import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, toHex } from "./colors";
+import { getReactNative, h } from "../ui/react";
+import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, PRESETS, type PresetName, toHex } from "./colors";
 
 const CONSTANTS_PATH = "modules/client_themes/ClientThemesConstants.tsx";
 const BORROWED = /^BG_GRADIENT_AURORA_(\d)$/;
@@ -57,7 +64,10 @@ export const gradientState = {
     /** アプリが戻った・設定が同期されたなどのあとに流し直した回数 */
     reasserted: 0,
     /** 背景のグラデーションが無くなったところを Nexcord のもので埋めた回数 */
-    filled: 0
+    filled: 0,
+    /** 写真のとき：透明な箱に差し替えたグラデーションの部品（場所・名前）と、差し替えて描いた回数 */
+    photoParts: [] as string[],
+    photoRenders: 0
 };
 
 /** いま使うグラデーションの色（オフなら null） */
@@ -68,6 +78,8 @@ let activeColors: string[] | null = null;
  * アカウントの設定は変えない（Discord の操作は流さず、読むところだけを「グラデーションなし」に見せる）。
  */
 let suppressDiscord = false;
+/** 写真の背景を使っているか（Discord にはグラデーションと見せ、グラデーションの絵だけを消す） */
+let photoMode = false;
 let activeAngle = 135;
 let borrowed: Preset | undefined;
 let redispatch: (() => void) | undefined;
@@ -162,26 +174,51 @@ export function rewritePreset(preset: Preset, colors: string[], angle: number) {
     preset.midpointPercentage = 50;
 }
 
+/**
+ * 写真のときに Discord のグラデーションの形で使う色。グラデーションの絵は消すので見えないが、
+ * Discord はこの色から見出しなどの地の色を作るので、テーマの地の色に近い暗い色にする
+ */
+export function photoGradientColors(theme: unknown): string[] {
+    const t = isObject(theme) ? theme : {};
+    const preset = typeof t.preset === "string" ? t.preset : "nexcord";
+    const base = preset === "custom" && isHexColor(t.customBase)
+        ? t.customBase
+        : (PRESETS[preset as PresetName] ?? PRESETS.nexcord).base;
+    return [mix(base, "black", 0.1), base, mix(base, "black", 0.3)];
+}
+
 /** グラデーションを組み込む。テーマ（installTheme）と一緒に、起動の早いうちに呼ぶ */
 export function installGradient() {
     const settings = { ...GRADIENT_DEFAULTS, ...pickGradient(getSettings().theme) };
-    // 背景の画像を使うときは、Discord のグラデーションを借りない（画像の上にかぶさるため）
     const theme = getSettings().theme as Record<string, unknown> | undefined;
-    const withImage = isObject(theme) && imageActive({ preset: String(theme.preset ?? "nexcord"), images: Array.isArray(theme.images) ? theme.images as string[] : [], activeImage: String(theme.activeImage ?? "") });
-    if (!settings.gradient || withImage) {
+    // 写真かどうかは、テーマの色（theme/index.ts の themeSettings）と同じ確かめ方で決める（食い違うと地が透けない）
+    const extras = isObject(theme) ? pickExtras(theme) : {};
+    const withImage = isObject(theme) && imageActive({ preset: String(theme.preset ?? "nexcord"), images: extras.images ?? [], activeImage: extras.activeImage ?? "" });
+    if (!settings.gradient && !withImage) {
         const preset = isObject(theme) && typeof theme.preset === "string" ? theme.preset : "nexcord";
         // 前に Nexcord がグラデーションを入れていたら、Discord の既定に戻す（Discord のアカウントに残らないように）
         if (getSettings().gradientApplied) resetWhenReady();
         if (preset !== "discord") {
-            // Nexcord の単色・写真：Discord のグラデーション（アカウントのアプリテーマなど）は、読むところで「なし」に見せる
+            // Nexcord の単色：Discord のグラデーション（アカウントのアプリテーマなど）は、読むところで「なし」に見せる
             suppressDiscord = true;
-            gradientState.status = withImage ? "写真を使うので、Discord のグラデーションを止めています" : "単色なので、Discord のグラデーションを止めています";
+            gradientState.status = "単色なので、Discord のグラデーションを止めています";
             watchGradientModules();
         }
         return;
     }
-    activeColors = gradientColorsFor(settings);
-    activeAngle = settings.gradientAngle;
+    if (withImage) {
+        // 写真：Discord にはグラデーションを使っていると見せて地を透かし、グラデーションの絵だけを消す。
+        // 写真の上にグラデーションを重ねるときは、その色を Discord にも渡す（見出しなどの地の色がそろう）。
+        // 重ねるグラデーションそのものは、写真と一緒に ThemeBackground が描く
+        photoMode = true;
+        const overlay = settings.gradient && (extras.gradientOverlay ?? 0) > 0;
+        activeColors = overlay ? gradientColorsFor(settings) : photoGradientColors(theme);
+        activeAngle = overlay ? settings.gradientAngle : 180;
+        watchThemedGradients();
+    } else {
+        activeColors = gradientColorsFor(settings);
+        activeAngle = settings.gradientAngle;
+    }
     gradientState.status = "Discord の部品を待っています";
     watchGradientModules();
     watchGradientTheme();
@@ -194,7 +231,7 @@ export function installGradient() {
                 return;
             }
             gradientState.original = describeDeep({ id: preset.id, colors: preset.colors, angle: preset.angle }, 3).slice(0, 300);
-            rewritePreset(preset, activeColors!, settings.gradientAngle);
+            rewritePreset(preset, activeColors!, activeAngle);
             borrowed = preset;
             gradientState.presetId = preset.id;
             gradientState.status = "プリセットを書き換えました";
@@ -249,7 +286,9 @@ function applyWhenReady(presetId: number) {
                 ours = false;
             }
             gradientState.dispatched++;
-            gradientState.status = `適用しました（プリセット ${presetId}）`;
+            gradientState.status = photoMode
+                ? `写真：Discord にはグラデーション（プリセット ${presetId}）と見せ、絵だけを消しています（重ねるグラデーションは Nexcord が描きます）`
+                : `適用しました（プリセット ${presetId}）`;
         };
 
         // ① Discord がプリセットを切り替える操作（UPDATE_BACKGROUND_GRADIENT_PRESET）は、流れる前に Nexcord のものに書き換える
@@ -379,6 +418,7 @@ export function gradientReport() {
     if (transitions.length) lines.push(`  背景の切り替わり: ${transitions.join(" / ")}`);
     if (revertCauses.size) lines.push(`  戻そうとした操作: ${[...revertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
+    if (photoMode) lines.push(`  写真：透明にしたグラデーションの部品 ${gradientState.photoParts.join(", ") || "まだ見つからない"} / 透明な箱で描いた ${gradientState.photoRenders} 回`);
     lines.push(`  生の色の表: ${gradientState.raw}`);
     lines.push(`  テーマ情報の色の書き換え: ${gradientState.contextPatched} 回（作り直し ${gradientState.contextCopied} 回）`);
     if (gradientState.contextSample) lines.push(`  グラデーション中の補足（書き換え前）: ${gradientState.contextSample}`);
@@ -629,4 +669,60 @@ function watchGradientTheme() {
             log("warn", "グラデーションのテーマ情報を包めませんでした", err);
         }
     });
+}
+
+// ---- 写真のとき：グラデーションを描く部品を、透明な箱にする ----
+// Discord 357.1 の JS の束にある部品の場所。ThemedGradient がテーマのグラデーションを描き、
+// チャンネルの一覧は画面に合わせた ScreenAlignedThemedGradient を使う。
+// 中に入れた部品（children）はそのまま描くので、グラデーションの上に乗っていたものは消えない。
+
+const THEMED_GRADIENT_PATHS = [
+    "modules/client_themes/native/ThemedGradient.tsx",
+    "modules/channel_list_v2/native/ScreenAlignedThemedGradient.tsx"
+];
+const REACT_MEMO = Symbol.for("react.memo");
+const REACT_FORWARD_REF = Symbol.for("react.forward_ref");
+
+/** グラデーションの代わりに描く、透明な箱（大きさ・位置は元の style のまま、中身はそのまま） */
+export function transparentStandIn(props: unknown): unknown {
+    gradientState.photoRenders++;
+    const p = isObject(props) ? props : {};
+    try {
+        const { View } = getReactNative();
+        if (View) return h(View, { style: p.style, pointerEvents: "box-none" }, p.children);
+    } catch { }
+    return p.children ?? null;
+}
+
+/** 部品（関数・memo・forwardRef）の描き方を、写真のときだけ透明な箱にする。包めたら true */
+function standInComponent(holder: Record<string, any>, key: string, label: string): boolean {
+    const value = holder[key];
+    if (typeof value === "function") {
+        instead(holder, key, (args, original) => photoMode ? transparentStandIn(args[0]) : original(...args));
+        gradientState.photoParts.push(label);
+        return true;
+    }
+    if (!isObject(value)) return false;
+    if (value.$$typeof === REACT_MEMO) return standInComponent(value, "type", `${label}（memo）`);
+    if (value.$$typeof === REACT_FORWARD_REF && typeof value.render === "function") return standInComponent(value, "render", `${label}（forwardRef）`);
+    return false;
+}
+
+function watchThemedGradients() {
+    for (const path of THEMED_GRADIENT_PATHS) {
+        waitForFilePath(path, exports => {
+            if (!isObject(exports) || isProxyLike(exports)) return;
+            const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
+            try {
+                let wrapped = false;
+                for (const key of Object.keys(exports)) {
+                    if (key !== "default" && !/ThemedGradient/.test(key)) continue;
+                    wrapped = standInComponent(exports, key, `${short}.${key}`) || wrapped;
+                }
+                if (!wrapped) gradientState.photoParts.push(`${short}（形が分からず包めない：${Object.keys(exports).join(",")}）`);
+            } catch (err) {
+                log("warn", "グラデーションの部品を透明にできませんでした", err);
+            }
+        });
+    }
 }

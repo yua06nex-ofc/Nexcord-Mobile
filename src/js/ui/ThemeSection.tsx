@@ -14,12 +14,14 @@ import { APP_ICONS, canSetAppIcon, iconPreviewUri } from "../native/appIcon";
 import { sendTweakCommand } from "../native/commands";
 import { getNativeModule } from "../native/modules";
 import { THEME_DEFAULTS, type ThemeSettings } from "../theme";
-import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, PRESETS, type PresetName } from "../theme/colors";
-import { IOS_FONTS } from "../theme/extras";
-import { CheckMark, Details, GhostButton, Segmented, Slider, Subtle } from "./controls";
+import { imageUri } from "../native/media";
+import { CHAT_STYLES, type ChatStyle, GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, PRESETS, type PresetName } from "../theme/colors";
+import { IOS_FONTS, OVERLAY_RANGE } from "../theme/extras";
+import { gradientColorsFor } from "../theme/gradient";
+import { CheckMark, Details, GhostButton, Slider, Subtle } from "./controls";
 import { draftIcon, draftMode, draftStatus, draftTheme, discardDraft, hasDraft, isSaving, onDraftChange, pickDraft, pickIcon, pickMode, saveDraft } from "./customizeDraft";
-import { CustomizePreview } from "./CustomizePreview";
-import { CUSTOMIZE_TABS, type CustomizeTab, GRADIENT_LABELS, MODE_LABELS, TAB_LABELS, THEME_LABELS, themeName, visibleKeys, type BackgroundMode } from "./customizeModel";
+import { ChatSample, CustomizePreview } from "./CustomizePreview";
+import { BACKGROUND_MODES, CHAT_STYLE_LABELS, CUSTOMIZE_TABS, type CustomizeTab, GRADIENT_LABELS, MODE_LABELS, MODE_SHORT, TAB_LABELS, THEME_LABELS, themeColors, themeName, usesPhoto, visibleKeys, type BackgroundMode } from "./customizeModel";
 import { GradientFill, Icon, type IconName } from "./icons";
 import { COLORS, withAlpha } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
@@ -220,10 +222,38 @@ function ThemeTab(props: { theme: ThemeSettings; onNotice: (text: string) => voi
                 ) : null}
                 {theme.preset === "discord" ? <Subtle top={10}>Discord 標準のときは、背景の写真とグラデーションは使えません。</Subtle> : null}
             </Panel>
+            <ChatStylePanel theme={theme} />
             <Panel title="テーマを共有" meta="NX1 コード">
                 <ShareCodeGroup onNotice={props.onNotice} />
             </Panel>
         </View>
+    );
+}
+
+/** テーマのタブ：チャットの見た目（メンションの行・リアクション・入力欄の色） */
+function ChatStylePanel(props: { theme: ThemeSettings; }) {
+    const { View, Text, Pressable } = getReactNative();
+    const { theme } = props;
+    const off = theme.preset === "discord";
+    return (
+        <Panel title="チャットの見た目" meta={off ? "Discord 標準" : CHAT_STYLE_LABELS[theme.chatStyle].label}>
+            {CHAT_STYLES.map((style: ChatStyle) => {
+                const selected = !off && theme.chatStyle === style;
+                const look = CHAT_STYLE_LABELS[style];
+                return h(Pressable, { key: style, onPress: () => !off && pickDraft({ chatStyle: style }), disabled: off, accessibilityRole: "button", accessibilityLabel: look.label, accessibilityState: { selected }, style: ({ pressed }: { pressed: boolean; }) => ({ marginBottom: 8, opacity: off ? 0.5 : pressed ? 0.75 : 1 }) },
+                    <View style={{ flexDirection: "row", alignItems: "center", borderRadius: 11, borderWidth: selected ? 2 : 1, borderColor: selected ? COLORS.sel : withAlpha(COLORS.text, 0.14), backgroundColor: COLORS.tile, padding: selected ? 7 : 8 }}>
+                        <ChatSample theme={{ ...theme, chatStyle: style }} />
+                        <View style={{ flex: 1, marginLeft: 12 }}>
+                            <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: "700" }}>{look.label}</Text>
+                            <Text style={{ color: COLORS.muted, fontSize: 11.5, lineHeight: 16, marginTop: 2 }}>{look.note}</Text>
+                        </View>
+                        {selected ? <View style={{ marginLeft: 6 }}><CheckMark size={18} /></View> : null}
+                    </View>);
+            })}
+            <Subtle top={2}>{off
+                ? "テーマが「Discord 標準」のときは、チャットも Discord の色です。"
+                : "メンションされた行・@ の札・リアクション・入力欄の色を、テーマのアクセントでそろえます。入力中は入力欄の枠が光ります。"}</Subtle>
+        </Panel>
     );
 }
 
@@ -265,17 +295,78 @@ function GradientPicker(props: { theme: ThemeSettings; }) {
     );
 }
 
-/** 背景：種類（単色・グラデーション・写真）を選んで、その中身を出す */
+const FILL = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
+
+/** 背景の種類の札の絵（いまの色・グラデーション・写真で描く） */
+function ModeVisual(props: { mode: BackgroundMode; theme: ThemeSettings; }) {
+    const { View, Image } = getReactNative();
+    const { theme, mode } = props;
+    const { base, accent } = themeColors(theme);
+    const photo = theme.images.includes(theme.activeImage) ? theme.activeImage : theme.images[0];
+    const gradient = <GradientFill colors={gradientColorsFor(theme)} angle={theme.gradientAngle} />;
+    let inner: unknown;
+    if (mode === "solid") {
+        inner = (
+            <View style={{ ...FILL, backgroundColor: base }}>
+                <View style={{ position: "absolute", left: 8, top: 10, width: "46%", height: 4, borderRadius: 2, backgroundColor: "rgba(255, 255, 255, 0.5)" }} />
+                <View style={{ position: "absolute", left: 8, top: 19, width: "30%", height: 4, borderRadius: 2, backgroundColor: accent }} />
+            </View>
+        );
+    } else if (mode === "gradient") {
+        inner = gradient;
+    } else {
+        inner = (
+            <View style={{ ...FILL, backgroundColor: mix(base, "black", 0.35), alignItems: "center", justifyContent: "center" }}>
+                {photo && Image ? h(Image, { source: { uri: imageUri(photo) }, resizeMode: "cover", style: FILL }) : null}
+                {mode === "mix" ? <View style={{ ...FILL, opacity: photo ? 0.5 : 0.85 }}>{gradient}</View> : null}
+                {photo ? null : <Icon name="photo" size={18} color="#ffffff" />}
+            </View>
+        );
+    }
+    return <View style={{ height: 46, borderRadius: 7, overflow: "hidden" }}>{inner}</View>;
+}
+
+/** 背景の種類（単色・グラデーション・写真・写真＋グラデーション）を、絵の付いた 4 枚の札で選ぶ */
+function ModePicker(props: { theme: ThemeSettings; value: BackgroundMode; onChange: (mode: BackgroundMode) => void; }) {
+    const { View, Text, Pressable } = getReactNative();
+    return (
+        <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 16 }}>
+            {BACKGROUND_MODES.map(mode => {
+                const selected = mode === props.value;
+                return h(Pressable, { key: mode, onPress: () => props.onChange(mode), accessibilityRole: "button", accessibilityLabel: MODE_LABELS[mode], accessibilityState: { selected }, style: ({ pressed }: { pressed: boolean; }) => ({ width: "23.5%", opacity: pressed ? 0.75 : 1 }) },
+                    <View style={{ borderRadius: 10, borderWidth: selected ? 2 : 1, borderColor: selected ? COLORS.sel : withAlpha(COLORS.text, 0.14), backgroundColor: COLORS.tile, padding: selected ? 3 : 4 }}>
+                        <ModeVisual mode={mode} theme={props.theme} />
+                        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: selected ? COLORS.text : COLORS.muted, fontSize: 11.5, fontWeight: selected ? "700" : "600", textAlign: "center", marginTop: 6, marginBottom: 2 }}>{MODE_SHORT[mode]}</Text>
+                    </View>);
+            })}
+        </View>
+    );
+}
+
+/** 写真＋グラデーション：重ねる濃さと、重ねるグラデーション */
+function OverlayGroup(props: { theme: ThemeSettings; }) {
+    const { View, Text } = getReactNative();
+    const { theme } = props;
+    return (
+        <View style={{ marginTop: 18, paddingTop: 16, borderTopWidth: 1, borderTopColor: withAlpha(COLORS.text, 0.1) }}>
+            <Text style={{ color: COLORS.text, fontSize: 15, fontWeight: "700", letterSpacing: -0.3 }}>重ねるグラデーション</Text>
+            <Subtle top={3}>写真の上に、選んだグラデーションを重ねます。チャットや一覧の地も、この色に合わせて透けます。</Subtle>
+            <View style={{ marginTop: 12 }}>
+                <Slider label="グラデーションの濃さ" value={theme.gradientOverlay} min={OVERLAY_RANGE.min} max={OVERLAY_RANGE.max} step={5} unit="%" onChange={v => pickDraft({ gradientOverlay: v })} />
+            </View>
+            <GradientPicker theme={theme} />
+        </View>
+    );
+}
+
+/** 背景：種類（単色・グラデーション・写真・写真＋グラデーション）を選んで、その中身を出す */
 function BackgroundTab(props: { theme: ThemeSettings; onNotice: (text: string) => void; onPickTheme: () => void; }) {
     const { View, Text } = getReactNative();
     const { theme } = props;
     const mode = draftMode();
-    const options = (Object.keys(MODE_LABELS) as BackgroundMode[]).map(value => ({ label: MODE_LABELS[value], value }));
     return (
         <Panel title="背景" meta={MODE_LABELS[mode]}>
-            <View style={{ marginBottom: 15 }}>
-                <Segmented options={options} value={mode} onChange={pickMode} />
-            </View>
+            <ModePicker theme={theme} value={mode} onChange={pickMode} />
             {mode === "solid" ? (
                 <View>
                     <View style={{ borderRadius: 10, backgroundColor: COLORS.tile, borderWidth: 1, borderColor: COLORS.border, padding: 12, marginBottom: 10 }}>
@@ -285,7 +376,8 @@ function BackgroundTab(props: { theme: ThemeSettings; onNotice: (text: string) =
                 </View>
             ) : null}
             {mode === "gradient" ? <GradientPicker theme={theme} /> : null}
-            {mode === "photo" ? <BackgroundPhotos onNotice={props.onNotice} /> : null}
+            {usesPhoto(mode) ? <BackgroundPhotos onNotice={props.onNotice} /> : null}
+            {mode === "mix" ? <OverlayGroup theme={theme} /> : null}
             <NotYetOnIOS />
         </Panel>
     );

@@ -8,15 +8,25 @@
 
 // カスタマイズの画面で使う、画面に依存しない計算（いまの色・背景の種類・プレビューのグラデーション）。
 
-import { blend, type GradientPresetName, isHexColor, PRESETS, type PresetName } from "../theme/colors";
-import { imageActive } from "../theme/extras";
+import { blend, chatColors, type ChatStyle, type GradientPresetName, isHexColor, PRESETS, type PresetName } from "../theme/colors";
+import { imageActive, OVERLAY_RANGE, overlayActive } from "../theme/extras";
 
 export type CustomizeTab = "theme" | "background" | "type" | "icon";
 export const CUSTOMIZE_TABS: readonly CustomizeTab[] = ["theme", "background", "type", "icon"];
 export const TAB_LABELS: Record<CustomizeTab, string> = { theme: "テーマ", background: "背景", type: "フォント", icon: "アイコン" };
 
-export type BackgroundMode = "solid" | "gradient" | "photo";
-export const MODE_LABELS: Record<BackgroundMode, string> = { solid: "単色", gradient: "グラデーション", photo: "写真" };
+export type BackgroundMode = "solid" | "gradient" | "photo" | "mix";
+export const BACKGROUND_MODES: readonly BackgroundMode[] = ["solid", "gradient", "photo", "mix"];
+export const MODE_LABELS: Record<BackgroundMode, string> = { solid: "単色", gradient: "グラデーション", photo: "写真", mix: "写真＋グラデーション" };
+/** 背景の種類の札に出す短い名前 */
+export const MODE_SHORT: Record<BackgroundMode, string> = { solid: "単色", gradient: "グラデ", photo: "写真", mix: "写真＋グラデ" };
+
+/** チャットの見た目の名前と説明 */
+export const CHAT_STYLE_LABELS: Record<ChatStyle, { label: string; note: string; }> = {
+    glass: { label: "ガラス", note: "半透明の入力欄と、やわらかいアクセント" },
+    vivid: { label: "くっきり", note: "アクセントを濃くして、メンションを目立たせる" },
+    discord: { label: "Discord のまま", note: "チャットの色は Discord の標準" }
+};
 
 /** Discord 標準の色（Windows 版の DISCORD_BASE と DISCORD_ACCENT） */
 export const DISCORD_COLORS = { base: "#313338", accent: "#5865f2" };
@@ -34,6 +44,35 @@ export function themeColors(theme: ColorChoice) {
     }
     const preset = PRESETS[theme.preset as PresetName] ?? PRESETS.nexcord;
     return { base: preset.base, accent: preset.accent };
+}
+
+/** 見本に使うチャットの色（メンションの行・左の線・@ の札・入力欄・リアクション） */
+export interface ChatLook {
+    mention: string; gutter: string; mentionPill: string; mentionText: string;
+    input: string; inputBorder: string; inputBorderActive: string;
+    reaction: string; reactionBorder: string; reacted: string; reactedBorder: string; reactedText: string;
+    send: string;
+}
+
+/** Discord の標準のチャットの色（見本用） */
+const DISCORD_CHAT: ChatLook = {
+    mention: "rgba(240, 178, 50, 0.1)", gutter: "#f0b232", mentionPill: "rgba(88, 101, 242, 0.3)", mentionText: "#c9cdfb",
+    input: "rgba(56, 58, 64, 0.92)", inputBorder: "rgba(255, 255, 255, 0.05)", inputBorderActive: "rgba(255, 255, 255, 0.12)",
+    reaction: "rgba(255, 255, 255, 0.06)", reactionBorder: "rgba(255, 255, 255, 0)", reacted: "rgba(88, 101, 242, 0.3)", reactedBorder: "#5865f2", reactedText: "#dee0fc",
+    send: "#5865f2"
+};
+
+/** いまのテーマとチャットの見た目での、チャットの色（見本用） */
+export function chatLook(theme: ColorChoice & { chatStyle: ChatStyle; }): ChatLook {
+    if (theme.preset === "discord" || theme.chatStyle === "discord") return DISCORD_CHAT;
+    const { base, accent } = themeColors(theme);
+    const c = chatColors(base, accent, theme.chatStyle);
+    return {
+        mention: c.mention, gutter: accent, mentionPill: c.mentionPill, mentionText: c.mentionText,
+        input: c.chatInput, inputBorder: c.chatInputBorder, inputBorderActive: c.chatInputBorderActive,
+        reaction: c.reaction, reactionBorder: c.reactionBorder, reacted: c.reacted, reactedBorder: c.reactedBorder, reactedText: c.reactedText,
+        send: accent
+    };
 }
 
 /** テーマの名前（Nexcord-Settings-Kit の言い方）。並びもキットと同じ */
@@ -65,17 +104,25 @@ export function visibleKeys<T extends string>(keys: readonly T[], open: boolean,
 }
 
 /** いま実際に使っている背景の種類（写真は、テーマが Discord 標準でなく、写真を選んでいるときだけ） */
-export function backgroundMode(theme: { preset: string; gradient: boolean; images: string[]; activeImage: string; }): BackgroundMode {
+export function backgroundMode(theme: { preset: string; gradient: boolean; images: string[]; activeImage: string; gradientOverlay?: number; }): BackgroundMode {
+    if (overlayActive({ ...theme, gradientOverlay: theme.gradientOverlay ?? 0 })) return "mix";
     if (imageActive(theme)) return "photo";
     return theme.gradient ? "gradient" : "solid";
 }
 
+/** 写真を使う種類か（写真を選ぶ欄を出す） */
+export function usesPhoto(mode: BackgroundMode) {
+    return mode === "photo" || mode === "mix";
+}
+
 /** 背景の種類を変えるときに書き換える設定 */
-export function modePatch(mode: BackgroundMode, theme: { images: string[]; activeImage: string; }) {
+export function modePatch(mode: BackgroundMode, theme: { images: string[]; activeImage: string; gradientOverlay?: number; }) {
     if (mode === "gradient") return { gradient: true, activeImage: "" };
-    if (mode === "photo") {
+    if (mode === "photo" || mode === "mix") {
         const active = theme.images.includes(theme.activeImage) ? theme.activeImage : theme.images[0] ?? "";
-        return { gradient: false, activeImage: active };
+        if (mode === "photo") return { gradient: false, activeImage: active };
+        const overlay = theme.gradientOverlay ?? 0;
+        return { gradient: true, activeImage: active, gradientOverlay: overlay >= OVERLAY_RANGE.min ? overlay : OVERLAY_RANGE.initial };
     }
     return { gradient: false, activeImage: "" };
 }

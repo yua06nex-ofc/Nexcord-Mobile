@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, resample, rewritePreset } from "../src/js/theme/gradient";
+import { colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, photoGradientColors, resample, rewritePreset } from "../src/js/theme/gradient";
 import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
 
 const DIST = new URL("../dist/nexcord.js", import.meta.url);
@@ -75,10 +75,19 @@ __d(function (g, r, i, a, module, exports) {
     r(10).fileFinishedImporting("modules/client_themes/native/useColorThemeBackground.tsx");
 }, 70, [10]);
 __d(function (g, r, i, a, module, exports) {
+    // グラデーションを描く部品（本物は LinearGradient を描く）
+    exports.default = function ThemedGradient(props) { return { type: "LinearGradient", props: props }; };
+    r(10).fileFinishedImporting("modules/client_themes/native/ThemedGradient.tsx");
+}, 90, [10]);
+__d(function (g, r, i, a, module, exports) {
+    exports.default = { $$typeof: Symbol.for("react.memo"), type: function ScreenAlignedThemedGradient(props) { return { type: "Aligned", props: props }; } };
+    r(10).fileFinishedImporting("modules/channel_list_v2/native/ScreenAlignedThemedGradient.tsx");
+}, 91, [10]);
+__d(function (g, r, i, a, module, exports) {
     exports.currentState = "active";
     exports.addEventListener = function (type, fn) { globalThis.appStateListener = fn; return { remove: function () {} }; };
 }, 80, []);
-__r(20); __r(30); __r(50); __r(40); __r(60); __r(70); __r(80);
+__r(20); __r(30); __r(50); __r(40); __r(60); __r(70); __r(80); __r(90); __r(91);
 `;
 
 function boot(theme: Record<string, unknown>) {
@@ -189,6 +198,62 @@ test("オンにすると Aurora を書き換えて、Discord に切り替えを�
     assert.equal(frozen.gradient.colors["gradient.primary"], "#ffb15a", "凍っていたら作り直して差し替える");
 });
 
+test("写真のときは、Discord にはグラデーションと見せて地を透かし、グラデーションの絵だけを透明な箱にする", { skip }, () => {
+    const { ctx, tokens } = boot({ preset: "sakura", gradient: false, images: ["nexcord-local:a.jpg"], activeImage: "nexcord-local:a.jpg", panelOpacity: 60 });
+    // Discord にはグラデーション（借りた Aurora）を使っていると見せる（v0.0.35 までは止めていたので、DM の地が灰色になった）
+    assert.equal(JSON.stringify(ctx.dispatched.map((a: any) => [a.type, a.presetId])), JSON.stringify([["UPDATE_BACKGROUND_GRADIENT_PRESET", 12]]));
+    const store = vm.runInContext("__r(50).default", ctx);
+    assert.equal(store.gradientPreset().id, 12);
+    assert.equal(vm.runInContext("__r(70).default()", ctx).id, 12, "背景のグラデーションがある形にする");
+
+    // グラデーションを描く部品は、中身だけを描く透明な箱になる（ここには React がないので中身そのもの）
+    const themed = vm.runInContext("__r(90).default", ctx);
+    assert.equal(themed({ style: { flex: 1 }, children: "中身" }), "中身");
+    const aligned = vm.runInContext("__r(91).default", ctx);
+    assert.equal(aligned.type({ children: "一覧" }), "一覧", "memo の中の部品も");
+    assert.equal(themed({}), null);
+    // 写真の名前が受け付けない形なら、写真とはみなさない（色の側と同じ判断）
+    const bad = boot({ preset: "sakura", gradient: false, images: ["local:a.jpg"], activeImage: "local:a.jpg" });
+    assert.equal(bad.ctx.dispatched.length, 0);
+
+    // 地の色は Discord のグラデーション中のもの（透かす）、アクセントは Nexcord の色
+    const resolve = (name: string, context: unknown) => tokens.default.internal.resolveSemanticColor("darker", tokens.tokenFor(name), context);
+    assert.equal(resolve("BACKGROUND_BASE_LOW", { gradient: { id: 12 } }), "#111111", "グラデーション中は Discord の透かした地");
+    assert.match(resolve("BACKGROUND_BASE_LOW", { gradient: null }), /^#[0-9a-f]{8}$/, "それ以外は半透明の地");
+    // グラデーションの色は、さくらの地の色に近い暗い色（絵は消すが、Discord はこの色から見出しなどの地を作る）
+    assert.equal(tokens.RawColor.BG_GRADIENT_AURORA_2, "#2a1720");
+});
+
+test("写真＋グラデーション：重ねるグラデーションの色を Discord にも渡し、絵は透明な箱にする（重ねる絵は Nexcord が描く）", { skip }, () => {
+    const { ctx, tokens } = boot({ preset: "sakura", gradient: true, gradientPreset: "sunset", gradientAngle: 45, gradientOverlay: 40, images: ["nexcord-local:a.jpg"], activeImage: "nexcord-local:a.jpg" });
+    assert.equal(ctx.dispatched.at(-1).presetId, 12);
+    assert.equal(tokens.RawColor.BG_GRADIENT_AURORA_1, "#ffb15a", "サンセットの色");
+    const themed = vm.runInContext("__r(90).default", ctx);
+    assert.equal(themed({ children: "中身" }), "中身");
+    // 重ねる濃さが 0 なら写真だけ（さくらの地の色）
+    const plain = boot({ preset: "sakura", gradient: true, gradientPreset: "sunset", gradientOverlay: 0, images: ["nexcord-local:a.jpg"], activeImage: "nexcord-local:a.jpg" });
+    assert.equal(plain.tokens.RawColor.BG_GRADIENT_AURORA_2, "#2a1720");
+});
+
+test("チャットの色：メンションの行・入力欄・リアクションをアクセントにし、「Discord のまま」なら変えない", { skip }, () => {
+    const glass = boot({ preset: "sakura", gradient: false });
+    const resolve = (t: any, name: string, context?: unknown) => t.default.internal.resolveSemanticColor("darker", t.tokenFor(name), context);
+    assert.match(resolve(glass.tokens, "MESSAGE_MENTIONED_BACKGROUND_DEFAULT"), /^#[0-9a-f]{8}$/);
+    assert.match(resolve(glass.tokens, "MOBILE_CHATINPUT_BORDER_ACTIVE", { gradient: { id: 12 } }), /^#[0-9a-f]{8}$/, "グラデーション中も替える");
+    assert.equal(resolve(glass.tokens, "REACTION_TEXT_REACTED_DEFAULT").length, 7);
+    const off = boot({ preset: "sakura", gradient: false, chatStyle: "discord" });
+    assert.equal(resolve(off.tokens, "MESSAGE_MENTIONED_BACKGROUND_DEFAULT"), "#111111", "Discord のまま");
+    assert.notEqual(resolve(off.tokens, "BACKGROUND_BASE_LOW"), "#111111", "地の色はテーマのまま");
+    const wrong = boot({ preset: "sakura", gradient: false, chatStyle: "へん" });
+    assert.match(resolve(wrong.tokens, "MESSAGE_MENTIONED_BACKGROUND_DEFAULT"), /^#[0-9a-f]{8}$/, "知らない値はガラス");
+});
+
+test("グラデーションのときは、グラデーションの部品をそのまま描く", { skip }, () => {
+    const { ctx } = boot({ preset: "nexcord", gradient: true, gradientPreset: "sunset" });
+    const themed = vm.runInContext("__r(90).default", ctx);
+    assert.equal(themed({ children: "中身" }).type, "LinearGradient");
+});
+
 test("オフにすると、前に入れていたグラデーションを Discord の既定に戻す", { skip }, () => {
     const { ctx } = boot({ gradient: false });
     assert.equal(ctx.dispatched.length, 0, "入れていなければ何もしない");
@@ -226,7 +291,7 @@ test("Discord に渡す色は 16 進にそろえる（半透明は #rrggbbaa）"
 test("単色・写真・グラデーションのどれでも、Discord が透明度を足せる色を返す", { skip }, () => {
     const themes: Record<string, Record<string, unknown>> = {
         単色: { preset: "sakura", gradient: false },
-        写真: { preset: "sakura", gradient: false, images: ["local:a.jpg"], activeImage: "local:a.jpg", panelOpacity: 60 },
+        写真: { preset: "sakura", gradient: false, images: ["nexcord-local:a.jpg"], activeImage: "nexcord-local:a.jpg", panelOpacity: 60 },
         グラデーション: { preset: "nexcord", gradient: true, gradientPreset: "sunset" },
         自分の色: { preset: "custom", customBase: "#202030", customAccent: "#ff8800", gradient: false }
     };
@@ -244,4 +309,12 @@ test("単色・写真・グラデーションのどれでも、Discord が透明
         // v0.0.33 で落ちた組み合わせ：単色のとき、グラデーションの中の「押したときの背景」
         if (label === "単色") assert.match(resolve("BACKGROUND_MODIFIER_HOVER", { gradient: { id: 12 } }), /^#[0-9a-f]{8}$/);
     }
+});
+
+test("写真のときのグラデーションの色は、テーマの地の色から作る", () => {
+    assert.deepEqual(photoGradientColors({ preset: "sakura" })[1], "#2a1720");
+    assert.equal(photoGradientColors({ preset: "custom", customBase: "#203040" })[1], "#203040");
+    assert.equal(photoGradientColors({ preset: "custom", customBase: "だめ" })[1], photoGradientColors({ preset: "nexcord" })[1]);
+    assert.equal(photoGradientColors(undefined).length, 3);
+    assert.ok(photoGradientColors({ preset: "sakura" }).every(c => /^#[0-9a-f]{6}$/.test(c)));
 });

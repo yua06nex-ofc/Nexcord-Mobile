@@ -128,6 +128,14 @@ export function imageActive(theme: { preset: string; images: string[]; activeIma
     return theme.preset !== "discord" && !!theme.activeImage && theme.images.includes(theme.activeImage);
 }
 
+/** 写真の上にグラデーションを重ねる濃さの範囲（Windows 版と同じ 0〜80%）と、重ね始めたときの濃さ */
+export const OVERLAY_RANGE = { min: 5, max: 80, initial: 45 };
+
+/** 写真の上にグラデーションを重ねているか（Windows 版と同じく、写真・グラデーション・重ねる濃さがそろったとき） */
+export function overlayActive(theme: { preset: string; images: string[]; activeImage: string; gradient: boolean; gradientOverlay: number; }) {
+    return imageActive(theme) && theme.gradient && theme.gradientOverlay > 0;
+}
+
 /** 画像の上では、背景の色を透かす（Windows 版の image.css と同じ濃さ） */
 export function translucent(p: Palette, panelOpacity: number): Palette {
     const layer = Math.min(1, Math.max(0, panelOpacity / 100));
