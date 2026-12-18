@@ -9,7 +9,7 @@
 //
 // ページの並び：
 //   ホーム   … 検索 / よく使うもの（カスタマイズ・ストア・Mirei AI）/ オンのプラグイン / オフのプラグイン /
-//              全般 / 困ったとき / 情報
+//              全般 / 困ったとき / 情報 / Axiethic と NEX のロゴ・著作権表記（BrandFooter）
 //   カスタマイズ … プレビュー / テーマ・背景・フォント・アイコンのタブ（Windows 版のカスタマイズと同じ）
 //   ストア   … 検索 / Windows 版と同じ棚
 //   プラグイン … オンオフ / 使う / 設定 / iOS 版での違い
@@ -33,6 +33,7 @@ import { themeName } from "./customizeModel";
 import { imageActive } from "../theme/extras";
 import { COLORS, tones } from "./panelColors";
 import { buildShelves } from "./storeShelves";
+import { BrandFooter } from "./BrandFooter";
 import { Cell, DisclosureCell, FadeIn, Glyph, type GlyphName, GlyphTile, Group, NexSwitch, PageHeader, SearchField, Separated, SwitchCell } from "./controls";
 
 declare const NEXCORD_VERSION: string;
@@ -406,6 +407,8 @@ function HomePage(props: {
                 ) : null}
                 {source()}
             </Group>
+
+            <BrandFooter />
         </Stack>
     );
 }

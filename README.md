@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/nexcord-logo.png" width="200" alt="Nexcord">
+</p>
+
 # Nexcord Mobile
 
 Axiethic Ltd NEX が開発する、日本語ファーストの Discord クライアント Mod [Nexcord](https://github.com/yjpwk/Nexcord) の iOS 版です。
@@ -73,3 +77,27 @@ npm run ipa -- build Discord.ipa --out Nexcord.ipa    # 最新リリースの部
 ## ライセンス
 
 [GPL-3.0-or-later](LICENSE)。Kettu（BSD-3-Clause）を参考にしたり取り込んだりした部分は、元の著作権表示を残します。
+
+## 著作権
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/axiethic-logo-on-dark.png">
+    <img src="assets/brand/axiethic-logo-on-light.png" height="34" alt="Axiethic">
+  </picture>
+  &emsp;&emsp;
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/nex-logo-on-dark.png">
+    <img src="assets/brand/nex-logo-on-light.png" height="30" alt="NEX">
+  </picture>
+</p>
+
+Copyright © 2026 Axiethic Ltd NEX
+
+Nexcord Mobile は、Axiethic Ltd（本社：イギリス）のデベロッパーチーム NEX が開発しています。2026 年 12 月 17 日のイギリスでの法人登記にともない、社名は Nexus Inc. から Axiethic Ltd に変わりました。NEX の名前は変わりません。
+
+- ソースコードは [GPL-3.0-or-later](LICENSE) で公開しています。
+- `assets/brand` にある Nexcord・Axiethic・NEX のロゴは Axiethic Ltd のもので、GPL の許諾には含まれません。
+- Discord は Discord Inc. の商標です。
+
+詳しくは [NOTICE](NOTICE) を見てください。
