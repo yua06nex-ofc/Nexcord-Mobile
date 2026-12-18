@@ -12,7 +12,7 @@ import { log } from "../logger";
 import { nameOf } from "../metro";
 import { Fragment, getReact, getReactNative, h } from "./react";
 import { SettingsPanel } from "./SettingsPanel";
-import { ThemeBackground } from "./ThemeBackground";
+import { installPhotoStandIn, ThemeBackground } from "./ThemeBackground";
 import { ToastHost } from "./toast";
 
 let open = false;
@@ -116,7 +116,9 @@ export function wrapRoot(appKey: string, Root: unknown) {
         log("warn", `${appKey} を包めませんでした`, err);
         return Root;
     }
-    // テーマの背景の画像は Discord の画面の後ろ（先に描く）、Nexcord の画面は前に置く
+    // テーマの背景の画像は Discord の画面の後ろ（先に描く）、Nexcord の画面は前に置く。
+    // 写真のときは、Discord のグラデーションの部品の代わりにも写真を描く（画面の中の不透明な層の上に出すため）
+    installPhotoStandIn();
     const Wrapped = (props: Record<string, unknown>) => h(Fragment, null,
         h(getBoundary(), null, h(ThemeBackground, null)),
         h(Root, props),

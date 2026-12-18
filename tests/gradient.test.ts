@@ -12,7 +12,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, photoGradientColors, resample, rewritePreset } from "../src/js/theme/gradient";
+import { colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, photoGradientColors, photoStandIn, resample, rewritePreset, setPhotoStandIn } from "../src/js/theme/gradient";
+import { usableOffset } from "../src/js/ui/ThemeBackground";
+import { setUIForTesting } from "../src/js/ui/react";
 import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
 
 const DIST = new URL("../dist/nexcord.js", import.meta.url);
@@ -206,7 +208,7 @@ test("写真のときは、Discord にはグラデーションと見せて地を
     assert.equal(store.gradientPreset().id, 12);
     assert.equal(vm.runInContext("__r(70).default()", ctx).id, 12, "背景のグラデーションがある形にする");
 
-    // グラデーションを描く部品は、中身だけを描く透明な箱になる（ここには React がないので中身そのもの）
+    // グラデーションを描く部品は、写真を敷いた箱になる（ここには React がないので中身そのもの）
     const themed = vm.runInContext("__r(90).default", ctx);
     assert.equal(themed({ style: { flex: 1 }, children: "中身" }), "中身");
     const aligned = vm.runInContext("__r(91).default", ctx);
@@ -317,4 +319,29 @@ test("写真のときのグラデーションの色は、テーマの地の色�
     assert.equal(photoGradientColors({ preset: "custom", customBase: "だめ" })[1], photoGradientColors({ preset: "nexcord" })[1]);
     assert.equal(photoGradientColors(undefined).length, 3);
     assert.ok(photoGradientColors({ preset: "sakura" }).every(c => /^#[0-9a-f]{6}$/.test(c)));
+});
+
+test("写真のとき、グラデーションの部品の代わりに、写真を敷いた箱を描く（中身はその上にそのまま）", () => {
+    const createElement = (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children });
+    setUIForTesting({ createElement } as any, { View: "View" } as any);
+    try {
+        const Photo = () => null;
+        setPhotoStandIn(Photo);
+        const out = photoStandIn({ style: { flex: 1 }, children: "中身" }) as any;
+        assert.equal(out.type, "View");
+        assert.deepEqual(out.props, { style: { flex: 1 }, pointerEvents: "box-none" }, "大きさ・位置は元のまま、押す操作は中身に通す");
+        assert.equal(out.children[0].type, Photo, "写真が先（下）");
+        assert.equal(out.children[1], "中身", "中身は写真の上");
+        setPhotoStandIn(undefined);
+        assert.equal((photoStandIn({ children: "中身" }) as any).children[0], null, "写真の部品がなければ透明な箱");
+    } finally {
+        setUIForTesting(undefined, undefined);
+    }
+});
+
+test("写真の位置：画面の外（横から入ってくる途中）の位置は使わない", () => {
+    assert.ok(usableOffset(0, 0, 390, 844));
+    assert.ok(usableOffset(72, 120, 390, 844), "一覧のように画面の途中から始まる部品");
+    assert.ok(!usableOffset(390, 0, 390, 844), "画面の右の外");
+    assert.ok(!usableOffset(Number.NaN, 0, 390, 844));
 });

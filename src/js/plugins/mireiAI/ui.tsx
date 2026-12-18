@@ -578,7 +578,7 @@ function BarAction(props: { label: string; full: string; onPress: () => void; di
         accessibilityState: { disabled: !!props.disabled },
         style: ({ pressed }: { pressed: boolean; }) => ({ marginRight: 5, opacity: props.disabled ? 0.4 : pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })
     },
-    <View style={{ height: 26, paddingHorizontal: 10, borderRadius: 13, justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.13) }}>
+    <View style={{ height: 26, paddingHorizontal: 10, borderRadius: 13, justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.1), borderWidth: 1, borderColor: withAlpha(COLORS.sel, 0.24) }}>
         <Text style={{ color: COLORS.text, fontSize: 12.5, fontWeight: "700", letterSpacing: -0.1 }}>{props.label}</Text>
     </View>);
 }
@@ -617,7 +617,7 @@ export function MireiChatBar(props: { floating?: boolean; } = {}) {
                 accessibilityLabel: "Mirei AI を開く",
                 style: ({ pressed }: { pressed: boolean; }) => ({ flexDirection: "row", alignItems: "center", opacity: pressed ? 0.6 : 1 })
             },
-            <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.16) }}>
+            <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.14), borderWidth: 1, borderColor: withAlpha(COLORS.sel, 0.3) }}>
                 <Icon name="mirei" size={16} color={COLORS.sel} active />
             </View>,
             narrow ? null : <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "800", marginLeft: 6, letterSpacing: -0.2 }}>Mirei</Text>)}

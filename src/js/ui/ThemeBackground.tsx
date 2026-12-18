@@ -6,55 +6,122 @@
  * Windows 版 nexcordTheme/image.css の移植。
  */
 
-// Discord の画面の後ろに、テーマの背景の画像を敷く。Discord の背景の色はテーマが透かすので、画像が見える。
-// 画像を暗くするのは黒い幕、ぼかしは React Native の Image の blurRadius で行う。
+// テーマの背景の写真を描く。
+// - ThemeBackground：Discord の画面全体の後ろに敷く（サーバーの列など、地が透けているところで見える）。
+// - PhotoFill：Discord のグラデーションの部品（ThemedGradient）の代わりに描く（theme/gradient.ts が差し替える）。
+//   チャットの画面などは中に不透明な層があり、全体の後ろの写真はそこで隠れるため（v0.0.36 の実機で地が黒くなった）。
+//   部品の位置を測って写真をずらし、どの画面でも画面の左上にそろえる（一覧と画面の境で写真がずれないように）。
+// 写真を暗くするのは黒い幕、ぼかしは React Native の Image の blurRadius で行う。
 // 写真の上にグラデーションを重ねるとき（Windows 版の gradientOverlay）は、幕の上にグラデーションを薄く重ねる。
 
 import { onSettingsChange } from "../api/settings";
-import { solidPalette, themeSettings } from "../theme";
+import { solidPalette, themeSettings, type ThemeSettings } from "../theme";
 import { mix } from "../theme/colors";
 import { imageActive, overlayActive } from "../theme/extras";
-import { gradientColorsFor } from "../theme/gradient";
+import { gradientColorsFor, setPhotoStandIn } from "../theme/gradient";
 import { imageUri } from "../native/media";
 import { GradientFill } from "./icons";
 import { getReact, getReactNative, h } from "./react";
 
 const RESIZE: Record<string, string> = { cover: "cover", contain: "contain", tile: "repeat", center: "center" };
+const FILL = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
 
-export function ThemeBackground() {
-    const React = getReact();
-    const { View, Image, Animated } = getReactNative();
-    const [, rerender] = React.useReducer((n: number) => n + 1, 0);
-    React.useEffect(() => onSettingsChange(rerender), []);
-    const theme = themeSettings();
-    const fade = React.useRef(Animated ? new Animated.Value(0) : null).current;
-    const uri = imageActive(theme) ? imageUri(theme.activeImage) : "";
-    // 画像が替わったら、ふわっと出す
-    React.useEffect(() => {
-        if (!fade || !uri) return;
-        fade.setValue(0);
-        Animated.timing(fade, { toValue: 1, duration: 600, useNativeDriver: true }).start();
-    }, [uri]);
-    if (!uri || !Image) return null;
+/** 写真の下の地の色（写真を読み込むまでと、写真の外側） */
+function backdropColor() {
+    return mix(solidPalette()?.bg2 ?? "#1a1a1e", "black", 0.4);
+}
 
-    const palette = solidPalette();
-    const backdrop = mix(palette?.bg2 ?? "#1a1a1e", "black", 0.4);
-    const fill = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
+/** 写真と、その上の幕と、重ねるグラデーション（animated を渡すと、写真をその中に入れる） */
+export function PhotoLayers(props: { theme: ThemeSettings; uri: string; wrapImage?: (image: unknown) => unknown; }) {
+    const { View, Image } = getReactNative();
+    const { theme } = props;
+    if (!Image) return null;
     const image = h(Image, {
-        source: { uri },
+        source: { uri: props.uri },
         resizeMode: RESIZE[theme.imageFit] ?? "cover",
         blurRadius: theme.blur > 0 ? theme.blur : undefined,
         style: { width: "100%", height: "100%" }
     });
     return (
-        <View pointerEvents="none" style={{ ...fill, backgroundColor: backdrop }}>
-            {fade ? h(Animated.View, { style: { ...fill, opacity: fade } }, image) : image}
-            <View style={{ ...fill, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
+        <View pointerEvents="none" style={{ ...FILL, backgroundColor: backdropColor() }}>
+            {props.wrapImage ? props.wrapImage(image) : image}
+            <View style={{ ...FILL, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
             {overlayActive(theme) ? (
-                <View style={{ ...fill, opacity: Math.min(0.8, theme.gradientOverlay / 100) }}>
+                <View style={{ ...FILL, opacity: Math.min(0.8, theme.gradientOverlay / 100) }}>
                     <GradientFill colors={gradientColorsFor(theme)} angle={theme.gradientAngle} />
                 </View>
             ) : null}
         </View>
     );
+}
+
+export function ThemeBackground() {
+    const React = getReact();
+    const { View, Animated } = getReactNative();
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0);
+    React.useEffect(() => onSettingsChange(rerender), []);
+    const theme = themeSettings();
+    const fade = React.useRef(Animated ? new Animated.Value(0) : null).current;
+    const uri = imageActive(theme) ? imageUri(theme.activeImage) : "";
+    // 写真が替わったら、ふわっと出す
+    React.useEffect(() => {
+        if (!fade || !uri) return;
+        fade.setValue(0);
+        Animated.timing(fade, { toValue: 1, duration: 600, useNativeDriver: true }).start();
+    }, [uri]);
+    if (!uri) return null;
+    return (
+        <View pointerEvents="none" style={FILL}>
+            <PhotoLayers theme={theme} uri={uri} wrapImage={fade ? image => h(Animated.View, { style: { ...FILL, opacity: fade } }, image) : undefined} />
+        </View>
+    );
+}
+
+/** 位置がこれより外なら、画面の外（画面が横から入ってくる途中など）なので使わない */
+export function usableOffset(x: number, y: number, width: number, height: number) {
+    return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) < width && Math.abs(y) < height;
+}
+
+/**
+ * Discord のグラデーションの部品の代わりに描く写真。部品の箱いっぱいに広がり、写真は画面の大きさで、
+ * 画面の左上にそろえる（部品が画面の途中から始まっていても、写真の位置は画面全体で同じになる）。
+ * 画面が横から入ってくる途中は位置が画面の外になるので、少しあとに測り直す。
+ */
+export function PhotoFill() {
+    const React = getReact();
+    const { View, Dimensions } = getReactNative();
+    const ref = React.useRef<any>(null);
+    const [offset, setOffset] = React.useState<[number, number]>([0, 0]);
+    const timers = React.useRef<ReturnType<typeof setTimeout>[]>([]);
+    React.useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
+    const theme = themeSettings();
+    const size = Dimensions?.get?.("window") ?? { width: 390, height: 844 };
+    const measure = () => {
+        const node = ref.current;
+        if (!node || typeof node.measureInWindow !== "function") return;
+        try {
+            node.measureInWindow((x: number, y: number) => {
+                if (!usableOffset(x, y, size.width, size.height)) return;
+                setOffset((prev: [number, number]) => prev[0] === x && prev[1] === y ? prev : [x, y]);
+            });
+        } catch { }
+    };
+    const onLayout = () => {
+        measure();
+        for (const t of timers.current) clearTimeout(t);
+        timers.current = [setTimeout(measure, 450), setTimeout(measure, 1200)];
+    };
+    if (!imageActive(theme)) return null;
+    return (
+        <View ref={ref} onLayout={onLayout} pointerEvents="none" style={{ ...FILL, overflow: "hidden" }}>
+            <View style={{ position: "absolute", left: -offset[0], top: -offset[1], width: size.width, height: size.height }}>
+                <PhotoLayers theme={theme} uri={imageUri(theme.activeImage)} />
+            </View>
+        </View>
+    );
+}
+
+/** グラデーションの部品の代わりに PhotoFill を描くよう、theme/gradient.ts に登録する */
+export function installPhotoStandIn() {
+    setPhotoStandIn(PhotoFill);
 }

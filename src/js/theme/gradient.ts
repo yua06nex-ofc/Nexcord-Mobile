@@ -15,14 +15,17 @@
 // チャットや一覧の地を透かす（isNextScreenTransparent・useIsUsingClientTheme）。v0.0.35 までは写真のとき
 // Discord のグラデーションを止めていたので、DM やメッセージの一覧の地が Discord の灰色（#1c1c1c）で塗られ、
 // 後ろに敷いた写真が見えなかった。写真のときは、Discord にはグラデーションを使っていると見せたまま、
-// グラデーションを描く部品（ThemedGradient）だけを透明な箱に差し替えて、後ろの写真（ThemeBackground）を見せる。
+// グラデーションを描く部品（ThemedGradient）の代わりに、写真（ui/ThemeBackground の PhotoFill）を描く。
+// v0.0.36 の実機では、透明な箱にしただけだと、チャットの画面の地が黒（#080808）になった。Discord の画面の中に
+// 不透明な層があり、全体の後ろに敷いた写真はそこで隠れる。グラデーションの部品はその層より上にあるので、そこで写真を描く。
 
 import { after, before, instead } from "../api/patcher";
 import { getSettings, updateSettings } from "../api/settings";
 import { imageActive, pickExtras } from "./extras";
-import { describeDeep, isObject } from "../lib/describe";
+import { describeDeep, describeExports, isObject } from "../lib/describe";
 import { log } from "../logger";
 import { byProps, isProxyLike, waitFor, waitForFilePath } from "../metro";
+import { onModuleInitialized } from "../metro/hook";
 import { getReactNative, h } from "../ui/react";
 import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, PRESETS, type PresetName, toHex } from "./colors";
 
@@ -65,9 +68,11 @@ export const gradientState = {
     reasserted: 0,
     /** 背景のグラデーションが無くなったところを Nexcord のもので埋めた回数 */
     filled: 0,
-    /** 写真のとき：透明な箱に差し替えたグラデーションの部品（場所・名前）と、差し替えて描いた回数 */
+    /** 写真のとき：写真に差し替えたグラデーションの部品（場所・名前）と、差し替えて描いた回数 */
     photoParts: [] as string[],
-    photoRenders: 0
+    photoRenders: 0,
+    /** iOS のぼかしの部品の形（本物のすりガラスを使う準備。まだ使っていない） */
+    blurParts: [] as string[]
 };
 
 /** いま使うグラデーションの色（オフなら null） */
@@ -187,8 +192,24 @@ export function photoGradientColors(theme: unknown): string[] {
     return [mix(base, "black", 0.1), base, mix(base, "black", 0.3)];
 }
 
+/** iOS のぼかしの部品の形を診断に残す（本物のすりガラスを使う準備） */
+const BLUR_PATH = /BackgroundBlur(View|Fill)\.native\.tsx$|BlurVisualEffectView\.tsx$/;
+let blurProbe: (() => void) | undefined;
+function probeBlurParts() {
+    if (blurProbe) return;
+    blurProbe = onModuleInitialized(mod => {
+        const path = typeof mod.filePath === "string" ? mod.filePath : "";
+        if (!BLUR_PATH.test(path)) return;
+        try {
+            gradientState.blurParts.push(`${path.split("/").pop()} → ${describeExports(mod.publicModule?.exports)}`.slice(0, 300));
+        } catch { }
+        if (gradientState.blurParts.length >= 3) blurProbe?.();
+    });
+}
+
 /** グラデーションを組み込む。テーマ（installTheme）と一緒に、起動の早いうちに呼ぶ */
 export function installGradient() {
+    try { probeBlurParts(); } catch { }
     const settings = { ...GRADIENT_DEFAULTS, ...pickGradient(getSettings().theme) };
     const theme = getSettings().theme as Record<string, unknown> | undefined;
     // 写真かどうかは、テーマの色（theme/index.ts の themeSettings）と同じ確かめ方で決める（食い違うと地が透けない）
@@ -418,7 +439,8 @@ export function gradientReport() {
     if (transitions.length) lines.push(`  背景の切り替わり: ${transitions.join(" / ")}`);
     if (revertCauses.size) lines.push(`  戻そうとした操作: ${[...revertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
-    if (photoMode) lines.push(`  写真：透明にしたグラデーションの部品 ${gradientState.photoParts.join(", ") || "まだ見つからない"} / 透明な箱で描いた ${gradientState.photoRenders} 回`);
+    if (photoMode) lines.push(`  写真：写真に差し替えたグラデーションの部品 ${gradientState.photoParts.join(", ") || "まだ見つからない"} / 写真で描いた ${gradientState.photoRenders} 回${PhotoStandIn ? "" : "（写真の部品が未登録なので透明）"}`);
+    if (gradientState.blurParts.length) lines.push(`  ぼかしの部品: ${gradientState.blurParts.join(" / ")}`);
     lines.push(`  生の色の表: ${gradientState.raw}`);
     lines.push(`  テーマ情報の色の書き換え: ${gradientState.contextPatched} 回（作り直し ${gradientState.contextCopied} 回）`);
     if (gradientState.contextSample) lines.push(`  グラデーション中の補足（書き換え前）: ${gradientState.contextSample}`);
@@ -671,7 +693,7 @@ function watchGradientTheme() {
     });
 }
 
-// ---- 写真のとき：グラデーションを描く部品を、透明な箱にする ----
+// ---- 写真のとき：グラデーションを描く部品の代わりに、写真を描く ----
 // Discord 357.1 の JS の束にある部品の場所。ThemedGradient がテーマのグラデーションを描き、
 // チャンネルの一覧は画面に合わせた ScreenAlignedThemedGradient を使う。
 // 中に入れた部品（children）はそのまま描くので、グラデーションの上に乗っていたものは消えない。
@@ -683,13 +705,19 @@ const THEMED_GRADIENT_PATHS = [
 const REACT_MEMO = Symbol.for("react.memo");
 const REACT_FORWARD_REF = Symbol.for("react.forward_ref");
 
-/** グラデーションの代わりに描く、透明な箱（大きさ・位置は元の style のまま、中身はそのまま） */
-export function transparentStandIn(props: unknown): unknown {
+/** グラデーションの代わりに描く写真の部品（ui/ThemeBackground の PhotoFill。読み込みが輪にならないように、あとから登録する） */
+let PhotoStandIn: unknown;
+export function setPhotoStandIn(component: unknown) {
+    PhotoStandIn = component;
+}
+
+/** グラデーションの代わりに描く箱（大きさ・位置は元の style のまま。写真を敷いて、中身はその上にそのまま） */
+export function photoStandIn(props: unknown): unknown {
     gradientState.photoRenders++;
     const p = isObject(props) ? props : {};
     try {
         const { View } = getReactNative();
-        if (View) return h(View, { style: p.style, pointerEvents: "box-none" }, p.children);
+        if (View) return h(View, { style: p.style, pointerEvents: "box-none" }, PhotoStandIn ? h(PhotoStandIn, null) : null, p.children);
     } catch { }
     return p.children ?? null;
 }
@@ -698,7 +726,7 @@ export function transparentStandIn(props: unknown): unknown {
 function standInComponent(holder: Record<string, any>, key: string, label: string): boolean {
     const value = holder[key];
     if (typeof value === "function") {
-        instead(holder, key, (args, original) => photoMode ? transparentStandIn(args[0]) : original(...args));
+        instead(holder, key, (args, original) => photoMode ? photoStandIn(args[0]) : original(...args));
         gradientState.photoParts.push(label);
         return true;
     }

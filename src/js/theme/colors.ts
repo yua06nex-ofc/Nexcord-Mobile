@@ -184,7 +184,10 @@ export function chatColors(base: string, accent: string, style: ChatStyle = "gla
     if (style === "discord") return Object.fromEntries(CHAT_KEYS.map(key => [key, ""])) as Record<ChatKey, string>;
     const vivid = style === "vivid";
     const lift = (amount: number) => mix(base, "white", amount);
-    return {
+    // ガラス：地は明るく半透明に、縁は白っぽい細い線（すりガラスのふち）。入力中の縁はアクセントで光らせる
+    const frost = mix(accent, "white", 0.78);
+    const glow = mix(accent, "white", 0.25);
+    const shared = {
         mention: rgba(accent, vivid ? 0.22 : 0.13),
         mentionHover: rgba(accent, vivid ? 0.3 : 0.19),
         highlight: rgba(accent, vivid ? 0.16 : 0.09),
@@ -192,15 +195,31 @@ export function chatColors(base: string, accent: string, style: ChatStyle = "gla
         mentionPill: rgba(accent, vivid ? 0.38 : 0.24),
         mentionText: mix(accent, "white", vivid ? 0.62 : 0.5),
         spine: rgba(mix(accent, "white", 0.2), vivid ? 0.75 : 0.45),
-        chatInput: rgba(lift(0.1), vivid ? 0.86 : 0.74),
-        chatInputActive: rgba(lift(0.13), 0.92),
-        chatInputBorder: rgba(accent, vivid ? 0.48 : 0.24),
-        chatInputBorderActive: rgba(accent, vivid ? 0.95 : 0.68),
-        reaction: rgba(lift(0.1), 0.7),
-        reactionBorder: rgba(lift(0.32), 0.32),
-        reacted: rgba(accent, vivid ? 0.34 : 0.2),
-        reactedBorder: rgba(accent, vivid ? 0.95 : 0.72),
         reactedText: mix(accent, "white", 0.55)
+    };
+    if (vivid) {
+        return {
+            ...shared,
+            chatInput: rgba(lift(0.1), 0.86),
+            chatInputActive: rgba(lift(0.13), 0.92),
+            chatInputBorder: rgba(accent, 0.48),
+            chatInputBorderActive: rgba(accent, 0.95),
+            reaction: rgba(lift(0.1), 0.7),
+            reactionBorder: rgba(lift(0.32), 0.32),
+            reacted: rgba(accent, 0.34),
+            reactedBorder: rgba(accent, 0.95)
+        };
+    }
+    return {
+        ...shared,
+        chatInput: rgba(lift(0.16), 0.58),
+        chatInputActive: rgba(lift(0.2), 0.7),
+        chatInputBorder: rgba(frost, 0.3),
+        chatInputBorderActive: rgba(glow, 0.9),
+        reaction: rgba(frost, 0.1),
+        reactionBorder: rgba(frost, 0.22),
+        reacted: rgba(accent, 0.26),
+        reactedBorder: rgba(glow, 0.85)
     };
 }
 

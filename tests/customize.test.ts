@@ -87,7 +87,9 @@ test("チャットの色：アクセントからメンション・入力欄・�
     const vivid = chatColors("#2a1720", "#ff8fb1", "vivid");
     assert.equal(glass.mention, "rgba(255, 143, 177, 0.13)");
     assert.equal(vivid.mention, "rgba(255, 143, 177, 0.22)", "くっきりは濃く");
-    assert.match(glass.chatInputBorderActive, /^rgba\(255, 143, 177, /);
+    assert.match(vivid.chatInputBorderActive, /^rgba\(255, 143, 177, /, "くっきりの入力中の縁はアクセント");
+    assert.match(glass.chatInputBorder, /^rgba\(\d+, \d+, \d+, 0\.3\)$/, "ガラスの縁は白っぽい細い線");
+    assert.ok(Number(/([\d.]+)\)$/.exec(glass.chatInput)![1]) < Number(/([\d.]+)\)$/.exec(vivid.chatInput)![1]), "ガラスの地は透ける");
     for (const key of CHAT_KEYS) assert.ok(glass[key], key);
     const off = chatColors("#2a1720", "#ff8fb1", "discord");
     for (const key of CHAT_KEYS) assert.equal(off[key], "", key);
