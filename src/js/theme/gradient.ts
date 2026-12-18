@@ -587,7 +587,9 @@ function wrapStore(store: Record<string, any>) {
             const result = original(...args);
             if (bypass) return result;
             if (suppressDiscord) return null;
-            record("Store.gradientPreset", args, isObject(result) ? { id: result.id, angle: result.angle } : result, undefined);
+            try {
+                record("Store.gradientPreset", args, isObject(result) ? { id: result.id, angle: result.angle } : result, undefined);
+            } catch { }
             if (!activeColors || !borrowed) return result;
             // Discord が別のもの（または無し）に戻していたら、借りたプリセットを返し、もう一度流す
             if (!isObject(result) || result.id !== borrowed.id) {
@@ -777,8 +779,13 @@ function standInComponent(holder: Record<string, any>, key: string, label: strin
         instead(holder, key, (args, original) => {
             const out = original(...args);
             if (!photoMode) return out;
-            countHit(label);
-            return photoFromRendered(out, args[0]);
+            // 元の部品はもう描いたので、ここから先で失敗しても元の結果を返す（元の部品をもう一度描かない）
+            try {
+                countHit(label);
+                return photoFromRendered(out, args[0]);
+            } catch {
+                return out;
+            }
         });
         gradientState.photoParts.push(label);
         return true;
@@ -954,12 +961,16 @@ function patchLinearGradient(holder: Record<string, any>, key: string, where: st
         const out = original(...args);
         const p = isObject(args[0]) ? args[0] : undefined;
         if (!photoMode || !p || !Array.isArray(p.colors)) return out;
-        if (!isThemeGradientColors(p.colors)) {
-            keptSample(p.colors);
+        try {
+            if (!isThemeGradientColors(p.colors)) {
+                keptSample(p.colors);
+                return out;
+            }
+            gradientState.linearHits++;
+            return photoFromRendered(out, p);
+        } catch {
             return out;
         }
-        gradientState.linearHits++;
-        return photoFromRendered(out, p);
     });
     patchedLinear.add(holder[key]);
     gradientState.linearParts.push(where);

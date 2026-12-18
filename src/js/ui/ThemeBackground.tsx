@@ -83,15 +83,38 @@ export function usableOffset(x: number, y: number, width: number, height: number
 }
 
 /**
+ * 写真の置き方。写真は画面の大きさ（箱のほうが大きければ箱の大きさ）で、画面の左上にそろえる。
+ * ただし、箱のどこにもすき間ができないよう、ずらす量は「箱を覆いきれる範囲」に収める。
+ * v0.0.38 の実機では、画面が横から滑って入ってくる途中で測った位置のまま写真がずれ、チャンネル一覧の
+ * 右側やチャットの欄が写真のない黒になった。箱が画面の端に接していれば、この収め方で位置も正しくなる。
+ */
+export function photoPlacement(offset: [number, number], box: [number, number], win: { width: number; height: number; }) {
+    const width = Math.max(win.width, box[0]);
+    const height = Math.max(win.height, box[1]);
+    // -0 は 0 にそろえる
+    const clamp = (value: number, min: number) => Math.min(0, Math.max(min, value)) || 0;
+    const known = box[0] > 0 && box[1] > 0;
+    return {
+        left: known ? clamp(-offset[0], box[0] - width) : -offset[0] || 0,
+        top: known ? clamp(-offset[1], box[1] - height) : -offset[1] || 0,
+        width,
+        height
+    };
+}
+
+/** 測り直す時刻（ミリ秒）。画面が滑って入ってくるあいだは位置が変わるので、落ち着くまで何回か測る */
+const REMEASURE_MS = [300, 800, 1600, 3200];
+
+/**
  * Discord のグラデーションの部品の代わりに描く写真。部品の箱いっぱいに広がり、写真は画面の大きさで、
  * 画面の左上にそろえる（部品が画面の途中から始まっていても、写真の位置は画面全体で同じになる）。
- * 画面が横から入ってくる途中は位置が画面の外になるので、少しあとに測り直す。
  */
 export function PhotoFill() {
     const React = getReact();
     const { View, Dimensions } = getReactNative();
     const ref = React.useRef<any>(null);
     const [offset, setOffset] = React.useState<[number, number]>([0, 0]);
+    const [box, setBox] = React.useState<[number, number]>([0, 0]);
     const timers = React.useRef<ReturnType<typeof setTimeout>[]>([]);
     React.useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
     const theme = themeSettings();
@@ -106,15 +129,21 @@ export function PhotoFill() {
             });
         } catch { }
     };
-    const onLayout = () => {
+    const onLayout = (event: any) => {
+        const layout = event?.nativeEvent?.layout;
+        if (layout && Number.isFinite(layout.width) && Number.isFinite(layout.height)) {
+            const next: [number, number] = [layout.width, layout.height];
+            setBox((prev: [number, number]) => prev[0] === next[0] && prev[1] === next[1] ? prev : next);
+        }
         measure();
         for (const t of timers.current) clearTimeout(t);
-        timers.current = [setTimeout(measure, 450), setTimeout(measure, 1200)];
+        timers.current = REMEASURE_MS.map(ms => setTimeout(measure, ms));
     };
     if (!imageActive(theme)) return null;
+    const place = photoPlacement(offset, box, size);
     return (
         <View ref={ref} onLayout={onLayout} pointerEvents="none" style={{ ...FILL, overflow: "hidden" }}>
-            <View style={{ position: "absolute", left: -offset[0], top: -offset[1], width: size.width, height: size.height }}>
+            <View style={{ position: "absolute", ...place }}>
                 <PhotoLayers theme={theme} uri={imageUri(theme.activeImage)} />
             </View>
         </View>

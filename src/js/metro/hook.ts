@@ -51,6 +51,27 @@ export const pathStats = {
 /** 初期化中のモジュール（入れ子になるので積む） */
 const initializing: TrackedModule[] = [];
 
+/**
+ * 診断用：モジュールの初期化の入れ子の深さ。v0.0.38 の実機で、送信を押すと「呼び出しが深すぎる」エラーで
+ * 止まったため、初期化の入れ子がどこまで深くなるかと、そのときの並び（内側のファイル）を残す。
+ */
+export const initDepthStats = { max: 0, chain: "", stack: "" };
+
+function noteDepth() {
+    const depth = initializing.length;
+    if (depth <= initDepthStats.max) return;
+    initDepthStats.max = depth;
+    if (depth >= 24) {
+        initDepthStats.chain = initializing.slice(-6).map(m => {
+            const path = m.filePath ?? String(m.id);
+            return path.slice(path.lastIndexOf("/") + 1);
+        }).join(" › ");
+    }
+    if (depth >= 80 && !initDepthStats.stack) {
+        try { initDepthStats.stack = String(new Error("深い初期化").stack ?? "").slice(0, 60000); } catch { }
+    }
+}
+
 function hookImportTracker(exports: any) {
     if (pathStats.tracker !== "未発見") return;
     const original = exports.fileFinishedImporting;
@@ -105,14 +126,20 @@ function wrappedDefine(this: unknown, factory: unknown, moduleId: unknown, ...re
     }
     const record = mod;
 
-    const wrappedFactory = typeof factory !== "function" ? factory : function (this: unknown, ...args: unknown[]) {
-        // Metro は factory(global, require, importDefault, importAll, module, exports, dependencyMap) の順で呼ぶ
-        const moduleObject = args[4];
+    // Metro は factory(global, require, importDefault, importAll, module, exports, dependencyMap) の順で、
+    // this なしで呼ぶ。こちらも同じ形で直接呼ぶ（apply を通すと、入れ子の初期化のたびに Hermes の
+    // ネイティブの段が 1 つ増え、深い入れ子で「native stack depth」のエラーになりやすい）
+    const run = factory as (...a: unknown[]) => unknown;
+    const wrappedFactory = typeof factory !== "function" ? factory : function (this: unknown, a: unknown, b: unknown, c: unknown, d: unknown, e: unknown, f: unknown, g: unknown) {
+        const moduleObject = e;
         if (moduleObject && typeof moduleObject === "object") record.publicModule = moduleObject as TrackedModule["publicModule"];
         initializing.push(record);
+        noteDepth();
         let result: unknown;
         try {
-            result = (factory as (...a: unknown[]) => unknown).apply(this, args);
+            result = arguments.length > 7 || (this !== undefined && this !== globalThis)
+                ? run.apply(this, Array.prototype.slice.call(arguments))
+                : run(a, b, c, d, e, f, g);
         } catch (err) {
             record.hasError = true;
             throw err;

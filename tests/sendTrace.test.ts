@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { resetSendTraceForTesting, sendTraceLines, sendTraceState, traceDispatch, traceSend, traceSendMessage } from "../src/js/api/sendTrace";
+import { condenseFrames, condenseStack, resetSendTraceForTesting, sendTraceLines, sendTraceState, traceDispatch, traceSend, traceSendMessage } from "../src/js/api/sendTrace";
 
 const strip = (lines: string[]) => lines.map(l => l.replace(/^ {2}\d\d:\d\d:\d\d\.\d{3} /, ""));
 
@@ -54,4 +54,19 @@ test("記録は多すぎたら古いものから消す", () => {
     const lines = strip(sendTraceLines());
     assert.equal(lines.length, 60);
     assert.equal(lines[0], "記録 20");
+});
+
+test("呼び出し順の繰り返しはまとめる", () => {
+    assert.deepEqual(condenseFrames(["a", "b", "c", "b", "c", "b", "c", "d"]), ["a", "[b › c] ×3", "d"]);
+    assert.deepEqual(condenseFrames(["x", "x", "x", "y"]), ["x ×3", "y"]);
+});
+
+test("Hermes のスタックを「関数名 @ファイル:列」に縮める", () => {
+    const stack = [
+        "RangeError: Maximum call stack size exceeded (native stack depth)",
+        ...Array.from({ length: 50 }, () => ["    at patched (nexcord.js:1:2345)", "    at inner (address at main.jsbundle:1:99)"]).flat(),
+        "    at onPress (main.jsbundle:1:500)"
+    ].join("\n");
+    assert.deepEqual(condenseStack(stack), ["[patched @nexcord.js:2345 › inner @main.jsbundle:99] ×50", "onPress @main.jsbundle:500"]);
+    assert.deepEqual(condenseStack(undefined), []);
 });

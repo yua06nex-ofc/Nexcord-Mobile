@@ -7,12 +7,13 @@
 // 実機の Discord の中身を調べて報告する。開発中に、Discord のどこへ手を入れられるかを確かめるため。
 // 何も書き換えず、見るだけ。
 
-import { byProps, countInitialized, find, getRegistry, hookState, isMap, nameOf, requireModule } from "./metro";
+import { byProps, countInitialized, find, getRegistry, hookState, initDepthStats, isMap, nameOf, requireModule } from "./metro";
 import { defineStats, pathStats, tracked } from "./metro/hook";
 import { entryState } from "./ui/settingsEntry";
 import { themeReport, themeState } from "./theme";
 import { messageEventsState } from "./api/messageEvents";
-import { sendTraceLines, sendTraceState } from "./api/sendTrace";
+import { crowdedPatches, patchDepthState } from "./api/patcher";
+import { condenseStack, sendStackLines, sendTargetsReport, sendTraceLines, sendTraceState } from "./api/sendTrace";
 import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
@@ -82,6 +83,18 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("送信前の処理", messageEventsState.status);
     add("送信の記録", `${sendTraceState.status}（sendMessage ${sendTraceState.sends} 回・エラー ${sendTraceState.errors} 回）`);
     for (const line of safe(() => sendTraceLines(), [] as string[])) lines.push(line);
+    add("送信の部品", safe(() => sendTargetsReport(), "調べられない"));
+    const stackLines = safe(() => sendStackLines(), [] as string[]);
+    if (stackLines.length) {
+        add("エラーの呼び出し順", `${stackLines.filter(l => !l.startsWith("    ")).length} 件`);
+        for (const line of stackLines) lines.push(line);
+    }
+    add("包んだ関数の入れ子", `いちばん深く ${patchDepthState.max} 段・包んだ数 ${patchDepthState.patched}${patchDepthState.deep ? `・深くなったときの並び ${patchDepthState.deep}` : ""}`);
+    for (const line of safe(() => condenseStack(patchDepthState.stack), [] as string[])) lines.push(`    ${line.slice(0, 200)}`);
+    const crowded = safe(() => crowdedPatches(), [] as string[]);
+    if (crowded.length) add("重なりの多いパッチ", crowded.join(" / "));
+    add("モジュールの初期化の入れ子", `いちばん深く ${initDepthStats.max} 段${initDepthStats.chain ? `（内側 ${initDepthStats.chain}）` : ""}`);
+    for (const line of safe(() => condenseStack(initDepthStats.stack), [] as string[])) lines.push(`    ${line.slice(0, 200)}`);
     add("動いているプラグイン", plugins.filter(p => isRunning(p.name)).map(p => p.name).join(", ") || "なし");
     add("長押しメニュー", `${actionSheetState.status}（${actionSheetState.method || "-"}）`);
     add("メッセージの行", `${messageRowsState.status}（${messageRowsState.via || "-"}、行 ${messageRowsState.rows}・変更 ${messageRowsState.changed}・拒否 ${messageRowsState.rejected}）`);

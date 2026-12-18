@@ -13,7 +13,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 import { clearColor, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto } from "../src/js/theme/gradient";
-import { usableOffset } from "../src/js/ui/ThemeBackground";
+import { photoPlacement, usableOffset } from "../src/js/ui/ThemeBackground";
 import { setUIForTesting } from "../src/js/ui/react";
 import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
 
@@ -426,4 +426,18 @@ test("写真の箱：元の部品が描いたものの外側の形を使い、�
     } finally {
         setUIForTesting(undefined, undefined);
     }
+});
+
+test("写真の置き方：箱にすき間ができないよう、ずらす量を収める", () => {
+    const win = { width: 390, height: 844 };
+    // 滑って入ってくる途中で測った古い位置（x=160）のまま、箱は x=76 から右端まで（幅 314）
+    assert.deepEqual(photoPlacement([160, 0], [314, 844], win), { left: -76, top: 0, width: 390, height: 844 });
+    // チャットのように画面いっぱいの箱なら、古い位置でもずらさない
+    assert.deepEqual(photoPlacement([300, 0], [390, 700], win), { left: 0, top: 0, width: 390, height: 844 });
+    // 下にある箱（入力欄のあたり）は、画面の下の部分の写真を見せる
+    assert.deepEqual(photoPlacement([0, 760], [390, 84], win), { left: 0, top: -760, width: 390, height: 844 });
+    // 正しく測れていれば、そのまま画面の左上にそろえる
+    assert.deepEqual(photoPlacement([76, 100], [314, 600], win), { left: -76, top: -100, width: 390, height: 844 });
+    // 箱の大きさが分からないうちは、測った位置のまま
+    assert.deepEqual(photoPlacement([40, 20], [0, 0], win), { left: -40, top: -20, width: 390, height: 844 });
 });
