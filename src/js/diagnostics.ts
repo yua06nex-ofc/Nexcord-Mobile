@@ -12,6 +12,7 @@ import { defineStats, pathStats, tracked } from "./metro/hook";
 import { entryState } from "./ui/settingsEntry";
 import { themeReport, themeState } from "./theme";
 import { messageEventsState } from "./api/messageEvents";
+import { sendTraceLines, sendTraceState } from "./api/sendTrace";
 import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
@@ -79,6 +80,8 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("設定の入口", `定義 ${entryState.config} / 一覧 ${entryState.overview} / 開発者設定 ${entryState.dev}`);
     add("テーマ", `変換 ${themeState.resolver} / 置き換え ${themeState.replaced} 回`);
     add("送信前の処理", messageEventsState.status);
+    add("送信の記録", `${sendTraceState.status}（sendMessage ${sendTraceState.sends} 回・エラー ${sendTraceState.errors} 回）`);
+    for (const line of safe(() => sendTraceLines(), [] as string[])) lines.push(line);
     add("動いているプラグイン", plugins.filter(p => isRunning(p.name)).map(p => p.name).join(", ") || "なし");
     add("長押しメニュー", `${actionSheetState.status}（${actionSheetState.method || "-"}）`);
     add("メッセージの行", `${messageRowsState.status}（${messageRowsState.via || "-"}、行 ${messageRowsState.rows}・変更 ${messageRowsState.changed}・拒否 ${messageRowsState.rejected}）`);

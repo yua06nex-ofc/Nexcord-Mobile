@@ -24,10 +24,10 @@ import { getSettings, updateSettings } from "../api/settings";
 import { imageActive, pickExtras } from "./extras";
 import { describeDeep, describeExports, isObject } from "../lib/describe";
 import { log } from "../logger";
-import { byProps, isProxyLike, waitFor, waitForFilePath } from "../metro";
-import { onModuleInitialized } from "../metro/hook";
-import { getReactNative, h } from "../ui/react";
-import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, PRESETS, type PresetName, toHex } from "./colors";
+import { byProps, isProxyLike, nameOf, waitFor, waitForFilePath } from "../metro";
+import { onModuleInitialized, tracked } from "../metro/hook";
+import { getReact, getReactNative, h } from "../ui/react";
+import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, parseColor as parseCssColor, PRESETS, type PresetName, toHex } from "./colors";
 
 const CONSTANTS_PATH = "modules/client_themes/ClientThemesConstants.tsx";
 const BORROWED = /^BG_GRADIENT_AURORA_(\d)$/;
@@ -71,7 +71,18 @@ export const gradientState = {
     /** 写真のとき：写真に差し替えたグラデーションの部品（場所・名前）と、差し替えて描いた回数 */
     photoParts: [] as string[],
     photoRenders: 0,
-    /** iOS のぼかしの部品の形（本物のすりガラスを使う準備。まだ使っていない） */
+    /** 写真のとき：部品ごとの写真で描いた回数 */
+    photoHits: {} as Record<string, number>,
+    /** 写真のとき：地を描く部品の、元の形（部品ごとに最初の 1 回） */
+    photoShapes: [] as string[],
+    /** 写真のとき：グラデーションを描く土台の部品（LinearGradient）と、写真にした回数・テーマの色ではないので残した回数 */
+    linearParts: [] as string[],
+    linearHits: 0,
+    linearKept: 0,
+    linearKeptSamples: [] as string[],
+    /** 写真のとき：Discord がグラデーションの端の色で塗る帯（ClientThemesOverrides）を透明にした様子 */
+    overrideSamples: [] as string[],
+    /** iOS のぼかしの部品の形 */
     blurParts: [] as string[]
 };
 
@@ -439,7 +450,13 @@ export function gradientReport() {
     if (transitions.length) lines.push(`  背景の切り替わり: ${transitions.join(" / ")}`);
     if (revertCauses.size) lines.push(`  戻そうとした操作: ${[...revertCauses].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
     if (gradientState.original) lines.push(`  借りたプリセット（元）: ${gradientState.original}`);
-    if (photoMode) lines.push(`  写真：写真に差し替えたグラデーションの部品 ${gradientState.photoParts.join(", ") || "まだ見つからない"} / 写真で描いた ${gradientState.photoRenders} 回${PhotoStandIn ? "" : "（写真の部品が未登録なので透明）"}`);
+    if (photoMode) {
+        const hits = Object.entries(gradientState.photoHits).map(([k, n]) => `${k} ${n}`).join(", ");
+        lines.push(`  写真：写真を描く部品 ${gradientState.photoParts.join(", ") || "まだ見つからない"} / 写真で描いた ${gradientState.photoRenders} 回（${hits || "まだ"}）${PhotoStandIn ? "" : "（写真の部品が未登録なので透明）"}`);
+        lines.push(`  写真：グラデーションの土台 ${gradientState.linearParts.join(", ") || "まだ見つからない"} / 写真にした ${gradientState.linearHits} 回・テーマの色ではないので残した ${gradientState.linearKept} 回${gradientState.linearKeptSamples.length ? `（${gradientState.linearKeptSamples.join(" / ")}）` : ""}`);
+        if (gradientState.photoShapes.length) lines.push(`  写真：地を描く部品の形 ${gradientState.photoShapes.join(" / ")}`);
+        if (gradientState.overrideSamples.length) lines.push(`  写真：透明にした帯の色 ${gradientState.overrideSamples.join(" / ")}`);
+    }
     if (gradientState.blurParts.length) lines.push(`  ぼかしの部品: ${gradientState.blurParts.join(" / ")}`);
     lines.push(`  生の色の表: ${gradientState.raw}`);
     lines.push(`  テーマ情報の色の書き換え: ${gradientState.contextPatched} 回（作り直し ${gradientState.contextCopied} 回）`);
@@ -693,17 +710,30 @@ function watchGradientTheme() {
     });
 }
 
-// ---- 写真のとき：グラデーションを描く部品の代わりに、写真を描く ----
-// Discord 357.1 の JS の束にある部品の場所。ThemedGradient がテーマのグラデーションを描き、
-// チャンネルの一覧は画面に合わせた ScreenAlignedThemedGradient を使う。
-// 中に入れた部品（children）はそのまま描くので、グラデーションの上に乗っていたものは消えない。
+// ---- 写真のとき：テーマのグラデーションを描くところに、写真を描く ----
+// v0.0.37 の実機では、ThemedGradient などを写真にしても、チャットの画面はテーマのグラデーションの色のままだった
+// （入力欄のまわりの帯が、グラデーションの端の色 #271c33 とほぼ同じ #251d32）。チャットの地は別の部品が描いている。
+// そこで 3 つの段で写真を描く。どれも、写真は画面の左上にそろえるので、重なっても継ぎ目は出ない。
+// 1. ThemedGradient・ScreenAlignedThemedGradient：元の部品を描いたうえで、その外側の形（style）のまま写真の箱にする
+// 2. グラデーションを描く土台（LinearGradient）：色がテーマのグラデーションの色なら、同じ形の写真の箱にする
+// 3. チャットの地・見出し・入力欄の下の幕を描く部品：いちばん下に写真を敷き、地の色を透かす
+// あわせて、Discord がグラデーションの端の色で塗る帯（ClientThemesOverrides の色）を、写真のときだけ透明にする。
 
 const THEMED_GRADIENT_PATHS = [
     "modules/client_themes/native/ThemedGradient.tsx",
     "modules/channel_list_v2/native/ScreenAlignedThemedGradient.tsx"
 ];
+/** 地を描く部品（中のいちばん下に写真を敷く） */
+const PHOTO_BACKGROUND_PATHS = [
+    "modules/main_tabs_v2/native/panels/MainTabsBackgroundChat.tsx",
+    "modules/main_tabs_v2/native/panels/ThemedHeaderBackgroundGradient.tsx",
+    "modules/chat_input/native/ChatInputScrimGradient.tsx"
+];
+const OVERRIDES_PATH = "modules/client_themes/native/ClientThemesOverrides.tsx";
+const OVERRIDE_HOOKS = ["useGradientBottom", "useGradientTop", "useGradientMidpoint"];
 const REACT_MEMO = Symbol.for("react.memo");
 const REACT_FORWARD_REF = Symbol.for("react.forward_ref");
+const REACT_FRAGMENT = Symbol.for("react.fragment");
 
 /** グラデーションの代わりに描く写真の部品（ui/ThemeBackground の PhotoFill。読み込みが輪にならないように、あとから登録する） */
 let PhotoStandIn: unknown;
@@ -711,7 +741,15 @@ export function setPhotoStandIn(component: unknown) {
     PhotoStandIn = component;
 }
 
-/** グラデーションの代わりに描く箱（大きさ・位置は元の style のまま。写真を敷いて、中身はその上にそのまま） */
+function countHit(label: string) {
+    gradientState.photoHits[label] = (gradientState.photoHits[label] ?? 0) + 1;
+}
+
+function isElementLike(value: unknown): value is { type: any; key: any; props: Record<string, any>; } {
+    return isObject(value) && "type" in value && isObject((value as any).props);
+}
+
+/** 写真を敷いた箱（大きさ・位置は渡した style のまま。中身はその上にそのまま） */
 export function photoStandIn(props: unknown): unknown {
     gradientState.photoRenders++;
     const p = isObject(props) ? props : {};
@@ -722,11 +760,26 @@ export function photoStandIn(props: unknown): unknown {
     return p.children ?? null;
 }
 
-/** 部品（関数・memo・forwardRef）の描き方を、写真のときだけ透明な箱にする。包めたら true */
+/** 元の部品が描いたもののいちばん外の形（style）を使って、写真の箱にする（大きさを元とそろえる） */
+export function photoFromRendered(rendered: unknown, props: unknown): unknown {
+    const p = isObject(props) ? props : {};
+    const style = isElementLike(rendered) && rendered.props.style != null ? rendered.props.style : p.style;
+    return photoStandIn({ style, children: p.children });
+}
+
+/**
+ * 部品（関数・memo・forwardRef）を、写真のときだけ写真の箱にする。包めたら true。
+ * 元の部品はいつも描く（中で使う React のフックの数を、写真のときとそうでないときで変えないため）
+ */
 function standInComponent(holder: Record<string, any>, key: string, label: string): boolean {
     const value = holder[key];
     if (typeof value === "function") {
-        instead(holder, key, (args, original) => photoMode ? photoStandIn(args[0]) : original(...args));
+        instead(holder, key, (args, original) => {
+            const out = original(...args);
+            if (!photoMode) return out;
+            countHit(label);
+            return photoFromRendered(out, args[0]);
+        });
         gradientState.photoParts.push(label);
         return true;
     }
@@ -736,21 +789,281 @@ function standInComponent(holder: Record<string, any>, key: string, label: strin
     return false;
 }
 
-function watchThemedGradients() {
-    for (const path of THEMED_GRADIENT_PATHS) {
-        waitForFilePath(path, exports => {
-            if (!isObject(exports) || isProxyLike(exports)) return;
-            const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
-            try {
-                let wrapped = false;
-                for (const key of Object.keys(exports)) {
-                    if (key !== "default" && !/ThemedGradient/.test(key)) continue;
-                    wrapped = standInComponent(exports, key, `${short}.${key}`) || wrapped;
-                }
-                if (!wrapped) gradientState.photoParts.push(`${short}（形が分からず包めない：${Object.keys(exports).join(",")}）`);
-            } catch (err) {
-                log("warn", "グラデーションの部品を透明にできませんでした", err);
+function typeLabel(type: unknown): string {
+    if (typeof type === "string") return type;
+    if (type === REACT_FRAGMENT) return "Fragment";
+    return nameOf(type) ?? (typeof type === "function" ? "無名" : String((type as any)?.$$typeof?.description ?? typeof type));
+}
+
+/** 診断用：描いたもののいちばん外の形（部品の種類・style の中身・子の数） */
+function describeRendered(rendered: unknown): string {
+    if (!isElementLike(rendered)) return rendered == null ? "なし" : typeof rendered;
+    const style = flattenStyle(rendered.props.style);
+    const keys = Object.keys(style).slice(0, 8).join(",");
+    const bg = typeof style.backgroundColor === "string" ? ` 地=${style.backgroundColor}` : "";
+    const kids = rendered.props.children;
+    const count = Array.isArray(kids) ? kids.length : kids == null ? 0 : 1;
+    const colors = Array.isArray(rendered.props.colors) ? ` 色=${rendered.props.colors.slice(0, 4).join(",")}` : "";
+    return `${typeLabel(rendered.type)}{${keys}}${bg}${colors} 子${count}`;
+}
+
+function flattenStyle(style: unknown): Record<string, any> {
+    if (Array.isArray(style)) return Object.assign({}, ...style.map(flattenStyle));
+    return isObject(style) ? style : {};
+}
+
+/** 地を描く部品の描いたものの、いちばん下に写真を敷く（ネイティブの箱なら地の色も透かす） */
+export function underlayPhoto(rendered: unknown): unknown {
+    if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
+    const React = getReact();
+    if (typeof React.cloneElement !== "function") return rendered;
+    const photo = h(PhotoStandIn, { key: "nexcord-photo" });
+    const type = rendered.type;
+    if (type === REACT_FRAGMENT) return React.cloneElement(rendered, undefined, photo, rendered.props.children);
+    const name = typeLabel(type);
+    const hostLike = typeof type === "string" || /View/.test(name);
+    const props = hostLike ? { style: [rendered.props.style, { backgroundColor: "transparent" }] } : undefined;
+    return React.cloneElement(rendered, props, photo, rendered.props.children);
+}
+
+function watchBackgroundPart(path: string) {
+    const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
+    waitForFilePath(path, exports => {
+        if (!isObject(exports) || isProxyLike(exports)) return;
+        try {
+            let wrapped = false;
+            for (const key of Object.keys(exports)) {
+                wrapped = underlayComponent(exports, key, `${short.split("/").pop()}.${key}`) || wrapped;
             }
+            if (!wrapped) gradientState.photoParts.push(`${short}（形が分からず包めない：${Object.keys(exports).join(",")}）`);
+        } catch (err) {
+            log("warn", "地を描く部品に写真を敷けませんでした", err);
+        }
+    });
+}
+
+function underlayComponent(holder: Record<string, any>, key: string, label: string): boolean {
+    const value = holder[key];
+    if (typeof value === "function") {
+        // 名前が use で始まるものはフック（部品ではない）
+        if (/^use[A-Z]/.test(key) || /^use[A-Z]/.test(value.name ?? "")) return false;
+        let described = false;
+        instead(holder, key, (args, original) => {
+            const out = original(...args);
+            if (!photoMode) return out;
+            if (!described) {
+                described = true;
+                try { gradientState.photoShapes.push(`${label}: ${describeRendered(out)}`.slice(0, 220)); } catch { }
+            }
+            countHit(label);
+            try { return underlayPhoto(out); } catch { return out; }
         });
+        gradientState.photoParts.push(label);
+        return true;
     }
+    if (!isObject(value)) return false;
+    if (value.$$typeof === REACT_MEMO) return underlayComponent(value, "type", `${label}（memo）`);
+    if (value.$$typeof === REACT_FORWARD_REF && typeof value.render === "function") return underlayComponent(value, "render", `${label}（forwardRef）`);
+    return false;
+}
+
+// ---- グラデーションを描く土台（LinearGradient）：テーマの色のときだけ写真にする ----
+
+type Rgba = [number, number, number, number];
+
+/** 色を [r, g, b, a] にする（#rgb・#rrggbb・#rrggbbaa・rgb()・rgba()・processColor 後の数 0xAARRGGBB） */
+export function readColor(value: unknown): Rgba | undefined {
+    if (typeof value === "number" && Number.isFinite(value)) {
+        const n = value >>> 0;
+        return [n >> 16 & 255, n >> 8 & 255, n & 255, (n >>> 24) / 255];
+    }
+    if (typeof value !== "string") return undefined;
+    const v = value.trim();
+    if (v === "transparent") return [0, 0, 0, 0];
+    const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v);
+    if (short) return [parseInt(short[1] + short[1], 16), parseInt(short[2] + short[2], 16), parseInt(short[3] + short[3], 16), 1];
+    const parsed = parseCssColor(v);
+    return parsed ? [...parsed.rgb, parsed.alpha] as Rgba : undefined;
+}
+
+let themeKeysFor = "";
+let themeKeys: Rgba[] = [];
+
+/** いまのテーマのグラデーションの色（Discord に渡した色と、そこから作った見出しなどの色） */
+function themeGradientKeys(): Rgba[] {
+    const colors = activeColors ?? [];
+    const id = colors.join(",") + "/" + activeAngle;
+    if (id === themeKeysFor) return themeKeys;
+    themeKeysFor = id;
+    const all = colors.length >= 2 ? [...colors, ...Object.values(gradientContextColors(colors, activeAngle))] : [...colors];
+    themeKeys = all.map(readColor).filter((c): c is Rgba => !!c);
+    return themeKeys;
+}
+
+/** 土台の色の並びが、テーマのグラデーションの色か（見えている色がみなテーマの色に近い。3 色以上なら 1 色までは違ってよい） */
+export function isThemeGradientColors(colors: unknown): boolean {
+    if (!Array.isArray(colors) || colors.length < 2) return false;
+    const keys = themeGradientKeys();
+    if (!keys.length) return false;
+    let visible = 0, matched = 0;
+    for (const value of colors) {
+        const c = readColor(value);
+        if (!c) return false;
+        if (c[3] < 0.05) continue;
+        visible++;
+        if (keys.some(k => Math.abs(k[0] - c[0]) + Math.abs(k[1] - c[1]) + Math.abs(k[2] - c[2]) <= 12)) matched++;
+    }
+    return matched >= 1 && (matched === visible || (visible >= 3 && matched >= visible - 1));
+}
+
+function keptSample(colors: unknown) {
+    gradientState.linearKept++;
+    if (gradientState.linearKeptSamples.length >= 4 || !Array.isArray(colors)) return;
+    const text = colors.slice(0, 4).map(c => typeof c === "number" ? "#" + (c >>> 0).toString(16).padStart(8, "0") : String(c)).join(",");
+    if (!gradientState.linearKeptSamples.includes(text)) gradientState.linearKeptSamples.push(text);
+}
+
+const patchedLinear = new Set<unknown>();
+
+function patchLinearGradient(holder: Record<string, any>, key: string, where: string) {
+    const value = holder[key];
+    if (typeof value !== "function" || patchedLinear.has(value) || patchedLinear.size >= 4) return;
+    patchedLinear.add(value);
+    const proto = value.prototype;
+    if (proto && typeof proto.render === "function") {
+        // クラスの部品（react-native-linear-gradient）：描くときの this.props を見る（フックはないので、元を呼ばなくてよい）
+        const original = proto.render;
+        proto.render = function (this: { props?: Record<string, any>; }, ...rest: unknown[]) {
+            const p = this?.props;
+            if (photoMode && p && Array.isArray(p.colors)) {
+                try {
+                    if (isThemeGradientColors(p.colors)) {
+                        gradientState.linearHits++;
+                        return photoStandIn({ style: p.style, children: p.children });
+                    }
+                    keptSample(p.colors);
+                } catch { }
+            }
+            return original.apply(this, rest);
+        };
+        gradientState.linearParts.push(`${where}（クラス）`);
+        patchedLinear.add(proto.render);
+        return;
+    }
+    instead(holder, key, (args, original) => {
+        const out = original(...args);
+        const p = isObject(args[0]) ? args[0] : undefined;
+        if (!photoMode || !p || !Array.isArray(p.colors)) return out;
+        if (!isThemeGradientColors(p.colors)) {
+            keptSample(p.colors);
+            return out;
+        }
+        gradientState.linearHits++;
+        return photoFromRendered(out, p);
+    });
+    patchedLinear.add(holder[key]);
+    gradientState.linearParts.push(where);
+}
+
+function isLinearGradientValue(value: unknown): boolean {
+    return typeof value === "function" && (nameOf(value) === "LinearGradient" || (value as { displayName?: string; }).displayName === "LinearGradient");
+}
+
+/** モジュールの export の中から LinearGradient を探して包む（default と LinearGradient の名前の export だけを見る） */
+function checkLinearModule(mod: { publicModule?: { exports?: any; }; filePath?: unknown; id?: unknown; }) {
+    const exports = mod.publicModule?.exports;
+    if (exports == null || (typeof exports !== "object" && typeof exports !== "function") || isProxyLike(exports)) return;
+    const where = typeof mod.filePath === "string" ? mod.filePath.split("/").slice(-2).join("/") : `モジュール ${String(mod.id)}`;
+    try {
+        if (isLinearGradientValue(exports.default)) patchLinearGradient(exports, "default", `${where}.default`);
+        if (isLinearGradientValue(exports.LinearGradient)) patchLinearGradient(exports, "LinearGradient", `${where}.LinearGradient`);
+    } catch { }
+}
+
+let linearWatch: (() => void) | undefined;
+function watchLinearGradients() {
+    if (linearWatch) return;
+    linearWatch = onModuleInitialized(mod => checkLinearModule(mod as any));
+    for (const mod of tracked.values()) {
+        if ((mod as any).isInitialized) checkLinearModule(mod as any);
+    }
+}
+
+// ---- Discord がグラデーションの端の色で塗る帯を、写真のときだけ透明にする ----
+
+/** 色を、同じ書き方のまま透明にする（Discord の色の関数は 16 進しか読めないので、#rrggbb は #rrggbb00 にする） */
+export function clearColor(value: unknown): unknown {
+    if (typeof value !== "string") return value;
+    const v = value.trim();
+    if (/^#[0-9a-f]{6}$/i.test(v)) return v + "00";
+    if (/^#[0-9a-f]{8}$/i.test(v)) return v.slice(0, 7) + "00";
+    const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*[\d.]+\s*)?\)$/i.exec(v);
+    if (m) return `rgba(${m[1]}, ${m[2]}, ${m[3]}, 0)`;
+    return value;
+}
+
+function clearOverride(value: unknown): unknown {
+    if (typeof value === "string") return clearColor(value);
+    if (isObject(value) && !Array.isArray(value)) {
+        let changed = false;
+        const copy: Record<string, unknown> = { ...value };
+        for (const [k, v] of Object.entries(value)) {
+            if (typeof v !== "string") continue;
+            const cleared = clearColor(v);
+            if (cleared !== v) { copy[k] = cleared; changed = true; }
+        }
+        return changed ? copy : value;
+    }
+    return value;
+}
+
+function watchOverrides() {
+    waitForFilePath(OVERRIDES_PATH, exports => {
+        if (!isObject(exports) || isProxyLike(exports)) return;
+        for (const key of OVERRIDE_HOOKS) {
+            if (typeof exports[key] !== "function") continue;
+            let samples = 0;
+            try {
+                after(exports, key, (_args, result) => {
+                    if (!photoMode) return undefined;
+                    const cleared = clearOverride(result);
+                    if (samples < 1) {
+                        samples++;
+                        gradientState.overrideSamples.push(`${key}: ${describeDeep(result, 1).slice(0, 60)} → ${describeDeep(cleared, 1).slice(0, 60)}`);
+                    }
+                    return cleared === result ? undefined : cleared;
+                });
+            } catch (err) {
+                log("warn", `${key} を包めませんでした`, err);
+            }
+        }
+    });
+}
+
+function watchThemedGradientPath(path: string) {
+    const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
+    waitForFilePath(path, exports => {
+        if (!isObject(exports) || isProxyLike(exports)) return;
+        try {
+            let wrapped = false;
+            for (const key of Object.keys(exports)) {
+                if (key !== "default" && !/ThemedGradient/.test(key)) continue;
+                wrapped = standInComponent(exports, key, `${short.split("/").pop()}.${key}`) || wrapped;
+            }
+            if (!wrapped) gradientState.photoParts.push(`${short}（形が分からず包めない：${Object.keys(exports).join(",")}）`);
+        } catch (err) {
+            log("warn", "グラデーションの部品を写真にできませんでした", err);
+        }
+    });
+}
+
+let photoWatching = false;
+function watchThemedGradients() {
+    if (photoWatching) return;
+    photoWatching = true;
+    // ループの中の関数が同じ path を見ないように（Hermes 向けの変換で、ループの変数がまとめられることがある）、関数に分ける
+    for (const path of THEMED_GRADIENT_PATHS) watchThemedGradientPath(path);
+    for (const path of PHOTO_BACKGROUND_PATHS) watchBackgroundPart(path);
+    try { watchLinearGradients(); } catch (err) { log("warn", "グラデーションの土台を探せませんでした", err); }
+    try { watchOverrides(); } catch { }
 }

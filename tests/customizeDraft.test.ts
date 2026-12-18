@@ -128,8 +128,10 @@ test("Mirei のバーは、入力欄の中の最初の箱（View）の最後に�
         assert.equal(placed.type, View);
         assert.deepEqual(placed.props.style, { padding: 8 }, "元の形は変えない");
         assert.deepEqual(placed.props.children[0], ["文字の欄"], "元の中身は 1 つ目にそのまま");
-        assert.equal(placed.props.children.length, 2, "最後にバーの枠");
+        assert.equal(placed.props.children.length, 3, "元の中身のあとに、バーの枠とすりガラスの枠");
         assert.equal(slotOf(placed).key ?? slotOf(placed).props.key, "nexcord-mirei-bar");
+        const glass = placed.props.children[2];
+        assert.equal(glass.key ?? glass.props.key, "nexcord-glass", "すりガラスは最後（zIndex -1 で後ろに回る）");
         assert.notEqual(withBanner({ type: "RCTView", props: {} }), undefined, "ネイティブのふつうの箱にも入れる");
         assert.equal(withBanner({ type: "RCTSinglelineTextInputView", props: {} }), undefined, "文字の欄の中には入れない");
         assert.equal(withBanner(null), undefined);
@@ -155,7 +157,7 @@ test("Mirei のバーは、入力欄の中の最初の箱（View）の最後に�
         const viaRef = withBanner({ type: Forward, props: { label: "a", ref: "ref" } }) as any;
         const drawnRef = viaRef.type(viaRef.props);
         assert.equal(gotRef, "ref");
-        assert.equal(drawnRef.props.children.length, 2);
+        assert.equal(drawnRef.props.children.length, 3);
 
         // memo は中身を包み、比べ方は残す
         const compare = () => true;
@@ -163,11 +165,11 @@ test("Mirei のバーは、入力欄の中の最初の箱（View）の最後に�
         const viaMemo = withBanner({ type: Memo, props: {} }) as any;
         assert.equal(viaMemo.type.$$typeof, MEMO);
         assert.equal(viaMemo.type.compare, compare);
-        assert.equal(viaMemo.type.type({}).props.children.length, 2);
+        assert.equal(viaMemo.type.type({}).props.children.length, 3);
 
         // Fragment・Provider は、子が 1 つならその中から探す
         const inFragment = withBanner({ type: Symbol.for("react.fragment"), props: { children: box(["x"]) } }) as any;
-        assert.equal(inFragment.props.children[0].props.children.length, 2);
+        assert.equal(inFragment.props.children[0].props.children.length, 3);
 
         // 箱が見つからなければ、元のまま描いて「浮かべる」にする
         chatInputState.placement = "";

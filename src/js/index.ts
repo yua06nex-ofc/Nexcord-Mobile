@@ -27,6 +27,7 @@ import { closeSettings, openSettings, patchAppRegistry } from "./ui/overlay";
 import { installSettingsEntry } from "./ui/settingsEntry";
 import { installTheme } from "./theme";
 import { installMessageEvents } from "./api/messageEvents";
+import { installSendTrace } from "./api/sendTrace";
 import { panelActions } from "./ui/SettingsPanel";
 
 declare const NEXCORD_VERSION: string;
@@ -118,6 +119,12 @@ function main() {
         installMessageEvents();
     } catch (err) {
         log("error", "メッセージの送信の処理に組み込めませんでした", err);
+    }
+    // 送信の記録（送信が固まる件を調べるため。診断の「送信の記録」に出る）
+    try {
+        installSendTrace();
+    } catch (err) {
+        log("error", "送信の記録を始められませんでした", err);
     }
 
     // Discord の「設定」の一覧に Nexcord の入口を作る（設定でオフにできる）

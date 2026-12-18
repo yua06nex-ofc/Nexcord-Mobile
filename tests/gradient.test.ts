@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, photoGradientColors, photoStandIn, resample, rewritePreset, setPhotoStandIn } from "../src/js/theme/gradient";
+import { clearColor, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto } from "../src/js/theme/gradient";
 import { usableOffset } from "../src/js/ui/ThemeBackground";
 import { setUIForTesting } from "../src/js/ui/react";
 import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
@@ -89,7 +89,24 @@ __d(function (g, r, i, a, module, exports) {
     exports.currentState = "active";
     exports.addEventListener = function (type, fn) { globalThis.appStateListener = fn; return { remove: function () {} }; };
 }, 80, []);
-__r(20); __r(30); __r(50); __r(40); __r(60); __r(70); __r(80); __r(90); __r(91);
+__d(function (g, r, i, a, module, exports) {
+    // グラデーションを描く土台（react-native-linear-gradient のようなクラスの部品）
+    function LinearGradient(props) { this.props = props; }
+    LinearGradient.prototype.render = function () { return { type: "RNLinearGradient", props: this.props }; };
+    exports.default = LinearGradient;
+}, 92, []);
+__d(function (g, r, i, a, module, exports) {
+    // チャットの地を描く部品
+    exports.default = function MainTabsBackgroundChat(props) { return { type: "View", props: { style: { flex: 1, backgroundColor: "#222222" }, children: "地" } }; };
+    r(10).fileFinishedImporting("modules/main_tabs_v2/native/panels/MainTabsBackgroundChat.tsx");
+}, 93, [10]);
+__d(function (g, r, i, a, module, exports) {
+    // グラデーションの端の色（入力欄のまわりの帯など）
+    exports.useGradientBottom = function () { return "#271c33"; };
+    exports.useGradientTop = function () { return { backgroundColor: "#33272c", other: 1 }; };
+    r(10).fileFinishedImporting("modules/client_themes/native/ClientThemesOverrides.tsx");
+}, 94, [10]);
+__r(20); __r(30); __r(50); __r(40); __r(60); __r(70); __r(80); __r(90); __r(91); __r(92); __r(93); __r(94);
 `;
 
 function boot(theme: Record<string, unknown>) {
@@ -344,4 +361,69 @@ test("写真の位置：画面の外（横から入ってくる途中）の位�
     assert.ok(usableOffset(72, 120, 390, 844), "一覧のように画面の途中から始まる部品");
     assert.ok(!usableOffset(390, 0, 390, 844), "画面の右の外");
     assert.ok(!usableOffset(Number.NaN, 0, 390, 844));
+});
+
+test("写真＋グラデーション：テーマの色のグラデーションの土台だけを写真にし、地を描く部品と帯の色を透かす", { skip }, () => {
+    const { ctx } = boot({ preset: "sakura", gradient: true, gradientPreset: "sunset", gradientAngle: 45, gradientOverlay: 40, images: ["nexcord-local:a.jpg"], activeImage: "nexcord-local:a.jpg" });
+    const LinearGradient = vm.runInContext("__r(92).default", ctx);
+    const draw = (props: Record<string, unknown>) => new LinearGradient(props).render();
+    // テーマの色（サンセット）なら写真の箱（ここには React がないので中身そのもの）
+    assert.equal(draw({ colors: ["#ffb15a", "#8a4dff"], children: "中" }), "中");
+    assert.equal(draw({ colors: ["#ffb15a00", "#ff5e8a", "#8a4dff"], children: "幕" }), "幕", "透明な色は数えない");
+    assert.equal(draw({ colors: ["transparent", gradientContextColors(["#ffb15a", "#ff5e8a", "#8a4dff"], 45)["gradient.bottom"]], children: "下" }), "下", "見出しなどの暗い色も");
+    // ほかの色のグラデーション（プロフィールなど）はそのまま
+    assert.equal(draw({ colors: ["#000000", "#ffffff"] }).type, "RNLinearGradient");
+    // チャットの地を描く部品は、描いたものを壊さない（写真の部品が未登録の、このテストではそのまま）
+    assert.equal(vm.runInContext("__r(93).default", ctx)({}).props.children, "地");
+    // グラデーションの端の色は、同じ書き方のまま透明にする（Discord の色の関数は 16 進しか読めない）
+    assert.equal(vm.runInContext("__r(94).useGradientBottom()", ctx), "#271c3300");
+    assert.deepEqual({ ...vm.runInContext("__r(94).useGradientTop()", ctx) }, { backgroundColor: "#33272c00", other: 1 });
+});
+
+test("グラデーションだけのときは、土台も帯の色もそのまま", { skip }, () => {
+    const { ctx } = boot({ preset: "sakura", gradient: true, gradientPreset: "sunset" });
+    const LinearGradient = vm.runInContext("__r(92).default", ctx);
+    assert.equal(new LinearGradient({ colors: ["#ffb15a", "#8a4dff"] }).render().type, "RNLinearGradient");
+    assert.equal(vm.runInContext("__r(94).useGradientBottom()", ctx), "#271c33");
+});
+
+test("色を読む・同じ書き方のまま透明にする", () => {
+    assert.deepEqual(readColor("#fff"), [255, 255, 255, 1]);
+    assert.deepEqual(readColor("#ff000080"), [255, 0, 0, 128 / 255]);
+    assert.deepEqual(readColor(0x80ff0000), [255, 0, 0, 128 / 255], "processColor のあとの数（0xAARRGGBB）");
+    assert.deepEqual(readColor("transparent"), [0, 0, 0, 0]);
+    assert.equal(readColor("red"), undefined);
+    assert.equal(clearColor("#271c33"), "#271c3300");
+    assert.equal(clearColor("#271c33ff"), "#271c3300");
+    assert.equal(clearColor("rgb(1, 2, 3)"), "rgba(1, 2, 3, 0)");
+    assert.equal(clearColor("red"), "red", "読めない色はそのまま");
+    assert.equal(clearColor(5), 5);
+    assert.equal(isThemeGradientColors(["#000000", "#ffffff"]), false, "テーマのグラデーションがないときは写真にしない");
+    assert.equal(isThemeGradientColors(["#000000"]), false);
+});
+
+test("写真の箱：元の部品が描いたものの外側の形を使い、地を描く部品にはいちばん下に写真を敷く", () => {
+    const createElement = (type: unknown, props: any, ...children: unknown[]) => ({ type, props: { ...(props ?? {}), children: children.length > 1 ? children : children[0] }, key: props?.key ?? null });
+    const cloneElement = (el: any, props: any, ...children: unknown[]) => ({ ...el, props: { ...el.props, ...(props ?? {}), children } });
+    setUIForTesting({ createElement, cloneElement } as any, { View: "View" } as any);
+    try {
+        const Photo = () => null;
+        setPhotoStandIn(Photo);
+        const box = photoFromRendered({ type: "LinearGradient", props: { style: { position: "absolute", top: 0 } } }, { style: { opacity: 1 }, children: "中身" }) as any;
+        assert.deepEqual(box.props.style, { position: "absolute", top: 0 }, "元が描いた外側の形");
+        assert.equal(box.props.children[0].type, Photo);
+        assert.equal(box.props.children[1], "中身");
+        assert.deepEqual((photoFromRendered(null, { style: { flex: 1 } }) as any).props.style, { flex: 1 }, "描いたものがなければ渡された形");
+
+        const under = underlayPhoto({ type: "View", props: { style: { flex: 1, backgroundColor: "#222222" }, children: "地" } }) as any;
+        assert.deepEqual(under.props.style, [{ flex: 1, backgroundColor: "#222222" }, { backgroundColor: "transparent" }], "地の色は透かす");
+        assert.equal(under.props.children[0].type, Photo, "写真がいちばん下");
+        assert.equal(under.props.children[1], "地");
+        assert.equal(underlayPhoto("文字"), "文字", "部品でなければそのまま");
+        setPhotoStandIn(undefined);
+        const plain = { type: "View", props: { children: "地" } };
+        assert.equal(underlayPhoto(plain), plain, "写真の部品がなければそのまま");
+    } finally {
+        setUIForTesting(undefined, undefined);
+    }
 });

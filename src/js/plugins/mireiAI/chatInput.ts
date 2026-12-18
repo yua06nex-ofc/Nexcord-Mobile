@@ -27,12 +27,27 @@ export function setChatBanner(component: (() => unknown) | undefined) {
     emit();
 }
 
+/** 入力欄の後ろに敷く部品（すりガラス）。ui/ChatGlass.tsx を ui.tsx から登録する */
+let Backdrop: (() => unknown) | undefined;
+export function setChatBackdrop(component: (() => unknown) | undefined) {
+    Backdrop = component;
+    emit();
+}
+
 /** 入力欄の中に必ず置く枠。中身がなければ何も描かない（入力欄の形を変えないように、枠はいつも置く） */
 function BannerSlot() {
     const React = getReact();
     const [, rerender] = React.useReducer((n: number) => n + 1, 0);
     React.useEffect(() => onChatInputChange(rerender), []);
     return Banner ? h(getBoundary(), null, h(Banner, null)) : null;
+}
+
+/** 入力欄の箱の後ろに敷く枠（中身は zIndex -1 で、入力欄とバーの後ろに回る） */
+function BackdropSlot() {
+    const React = getReact();
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0);
+    React.useEffect(() => onChatInputChange(rerender), []);
+    return Backdrop ? h(getBoundary(), null, h(Backdrop, null)) : null;
 }
 
 /** ネイティブの箱のうち、中に足してよいもの（文字の欄・画像・スクロールなどの中には入れない） */
@@ -67,12 +82,12 @@ function labelOf(type: any): string {
     return nameOf(type) ?? (typeof type === "function" ? "無名" : String(type?.$$typeof?.description ?? typeof type));
 }
 
-/** 箱の最後にバーの枠を足す（元の中身はそのまま 1 つ目に置くので、入力欄の部品は作り直されない） */
+/** 箱の最後にバーの枠とすりガラスの枠を足す（元の中身はそのまま 1 つ目に置くので、入力欄の部品は作り直されない） */
 function appendSlot(element: any, path: string[]) {
     const React = getReact();
     chatInputState.path = path.join(" › ");
     setPlacement("inside");
-    return React.cloneElement!(element, undefined, element.props.children, h(BannerSlot, { key: "nexcord-mirei-bar" }));
+    return React.cloneElement!(element, undefined, element.props.children, h(BannerSlot, { key: "nexcord-mirei-bar" }), h(BackdropSlot, { key: "nexcord-glass" }));
 }
 
 let emitTimer: ReturnType<typeof setTimeout> | undefined;

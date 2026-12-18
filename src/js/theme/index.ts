@@ -19,6 +19,7 @@ import { tracked } from "../metro/hook";
 import { blend, type ChatStyle, isChatStyle, isHexColor, makePalette, type Palette, PRESETS, type PresetName, retintBrand, tintNeutral, toDiscordColor, TOKEN_MAP } from "./colors";
 import { EXTRA_DEFAULTS, type ExtraSettings, imageActive, overlayActive, pickExtras, translucent } from "./extras";
 import { chatRowsReport, installChatRows } from "./chatRows";
+import { glassReport } from "./glassState";
 import { installFont, installRotation, themeRuntimeState } from "./runtime";
 import { discordGradientSuppressed, GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
 
@@ -380,6 +381,7 @@ export function themeReport() {
     const t = themeSettings();
     lines.push(`  チャットの見た目: ${t.chatStyle}`);
     lines.push(chatRowsReport());
+    lines.push(glassReport());
     lines.push(`  背景の画像: ${imageActive(t) ? `使っている（${t.images.length} 枚、暗さ ${t.dim}%、ぼかし ${t.blur}px、パネル ${t.panelOpacity}%${overlayActive(t) ? `、グラデーションを ${t.gradientOverlay}% 重ねる` : ""}）` : t.images.length ? `${t.images.length} 枚あるが使っていない` : "なし"} / 切り替え ${themeRuntimeState.rotation} / フォント ${themeRuntimeState.font}`);
     if (themeState.hits.size) lines.push(`  置き換えた色: ${[...themeState.hits].join(",")}`);
     lines.push(`  見た目で変えた色: 青紫→アクセント ${themeState.brandTinted} 回、灰色→色付け ${themeState.neutralTinted} 回`);

@@ -18,7 +18,8 @@ import { Icon } from "../../ui/icons";
 import { COLORS, withAlpha } from "../../ui/panelColors";
 import { Fragment, getReact, getReactNative, h } from "../../ui/react";
 import { canReadChannel, currentChannel, type MireiAnswer, type MireiTask, runMirei } from "./api";
-import { chatInputState, onChatInputChange, setChatBanner } from "./chatInput";
+import { ChatGlass, installChatGlass } from "../../ui/ChatGlass";
+import { chatInputState, onChatInputChange, setChatBackdrop, setChatBanner } from "./chatInput";
 import { extractFiles, fileBase64, fileSize, type MireiFile } from "./files";
 import { type ChannelImage, channelImages, fetchImage, jpegDataUrl, type MireiImage } from "./images";
 import { BUTTON_BOTTOM, buttonShift, decideTuck, dragPosition, type MireiState, STATE_CAPTIONS, TUCK_SHIFT, typewriterStep } from "./motion";
@@ -541,6 +542,11 @@ function emitBanner() {
 export function setMireiActive(active: boolean) {
     pluginActive = active;
     setChatBanner(active ? MireiChatBar : undefined);
+    // 入力欄の後ろのすりガラス（チャットの見た目が「ガラス」のとき。バーと同じ箱に入れる）
+    if (active) {
+        try { installChatGlass(); } catch { }
+    }
+    setChatBackdrop(active ? ChatGlass : undefined);
     emitBanner();
 }
 
