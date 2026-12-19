@@ -24,7 +24,8 @@ export function utf8Decode(bytes: Uint8Array): string {
     let out = "";
     for (let i = 0; i < bytes.length;) {
         const b = bytes[i++];
-        let code: number, extra: number, min: number;
+        // 初期値を入れておく（ループの中の let は、Hermes では前の回の値が残ることがあるため）
+        let code = 0, extra = 0, min = 0;
         if (b < 0x80) { out += String.fromCharCode(b); continue; }
         if (b >= 0xc2 && b < 0xe0) { code = b & 31; extra = 1; min = 0x80; }
         else if (b >= 0xe0 && b < 0xf0) { code = b & 15; extra = 2; min = 0x800; }

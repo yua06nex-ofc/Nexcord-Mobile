@@ -130,6 +130,15 @@ export function splitForUrl(text: string, max = MAX_ENCODED): Piece[] {
     return pieces;
 }
 
+/** ループの中で let を後から入れる形にしないため、取得とエラーの言い換えをここでする（api/patcher.ts を参照） */
+async function fetchGoogle(fetchImpl: FetchLike, url: string): Promise<HttpResponse> {
+    try {
+        return await fetchWithTimeout(fetchImpl, url);
+    } catch (err) {
+        throw networkError("Google 翻訳", err);
+    }
+}
+
 export async function googleTranslate(text: string, from: string, to: string, fetchImpl: FetchLike = defaultFetch): Promise<TranslationValue> {
     let source = "";
     let result = "";
@@ -138,12 +147,7 @@ export async function googleTranslate(text: string, from: string, to: string, fe
             result += piece.joiner + piece.text;
             continue;
         }
-        let res: HttpResponse;
-        try {
-            res = await fetchWithTimeout(fetchImpl, googleUrl(piece.text, from, to));
-        } catch (err) {
-            throw networkError("Google 翻訳", err);
-        }
+        const res = await fetchGoogle(fetchImpl, googleUrl(piece.text, from, to));
         if (!res.ok) throw new Error(`Google 翻訳で翻訳できませんでした（${res.status}）`);
         const parsed = parseGoogle(await readBody(res));
         if (!source) source = parsed.source;

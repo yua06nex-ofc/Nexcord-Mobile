@@ -75,19 +75,29 @@ export function readOption(def: OptionDef, saved: unknown): unknown {
 export function definePluginSettings<D extends OptionDefs>(defs: D): PluginOptions<D> {
     let name = "";
     const store = {} as OptionStore<D>;
+    const pluginName = () => name;
     for (const key of Object.keys(defs) as (keyof D & string)[]) {
         const def = defs[key];
-        if (def.type === "component") continue;
-        Object.defineProperty(store, key, {
-            enumerable: true,
-            get() {
-                return readOption(def, name ? getSettings().plugins[name]?.[key] : undefined);
-            },
-            set(value: unknown) {
-                if (!name) return;
-                updateSettings(s => { s.plugins[name] = { ...s.plugins[name], [key]: value }; });
-            }
-        });
+        if (def.type !== "component") defineOption(store, key, def, pluginName);
     }
     return { defs, store, bind(pluginName) { name = pluginName; } };
+}
+
+/**
+ * 設定の 1 項目を store に付ける。get・set はループの中で作らない
+ * （Hermes では、どの項目もループの最後の項目を読み書きしてしまうため。api/patcher.ts を参照）
+ */
+function defineOption(store: object, key: string, def: OptionDef, pluginName: () => string) {
+    Object.defineProperty(store, key, {
+        enumerable: true,
+        get() {
+            const name = pluginName();
+            return readOption(def, name ? getSettings().plugins[name]?.[key] : undefined);
+        },
+        set(value: unknown) {
+            const name = pluginName();
+            if (!name) return;
+            updateSettings(s => { s.plugins[name] = { ...s.plugins[name], [key]: value }; });
+        }
+    });
 }

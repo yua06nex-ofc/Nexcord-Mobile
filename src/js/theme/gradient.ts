@@ -539,28 +539,36 @@ function wrapUtils(path: string, exports: Record<string, any>) {
     for (const key of Object.keys(exports)) {
         // フック（use〜）と部品（大文字）は包まない
         if (typeof exports[key] !== "function" || /^use|^[A-Z]/.test(key)) continue;
-        try {
-            const isBackgroundHook = /useColorThemeBackground/.test(path) && key === "default";
-            after(exports, key, (args, result) => {
-                if (isBackgroundHook) {
-                    noteBackground(isObject(result));
-                    if (suppressDiscord) {
-                        if (result != null) gradientState.filled++;
-                        return null;
-                    }
-                    // ④ Discord が背景のグラデーションを無しにしても、Nexcord のものを返す
-                    if (result == null && activeColors && borrowed && gradientState.dispatched > 0) {
-                        gradientState.filled++;
-                        record(`${short}.${key}`, args, result, borrowed);
-                        return borrowed;
-                    }
-                }
-                const replaced = replaceGradientValue(key, args, result);
-                record(`${short}.${key}`, args, result, replaced);
-                return replaced;
-            });
-        } catch { }
+        wrapUtil(path, short, exports, key);
     }
+}
+
+/**
+ * グラデーションの計算の関数を 1 つ包む。包む関数はループの中で作らない
+ * （Hermes では、どの関数もループの最後の名前で置き換え・記録されていた。api/patcher.ts を参照）
+ */
+function wrapUtil(path: string, short: string, exports: Record<string, any>, key: string) {
+    try {
+        const isBackgroundHook = /useColorThemeBackground/.test(path) && key === "default";
+        after(exports, key, (args, result) => {
+            if (isBackgroundHook) {
+                noteBackground(isObject(result));
+                if (suppressDiscord) {
+                    if (result != null) gradientState.filled++;
+                    return null;
+                }
+                // ④ Discord が背景のグラデーションを無しにしても、Nexcord のものを返す
+                if (result == null && activeColors && borrowed && gradientState.dispatched > 0) {
+                    gradientState.filled++;
+                    record(`${short}.${key}`, args, result, borrowed);
+                    return borrowed;
+                }
+            }
+            const replaced = replaceGradientValue(key, args, result);
+            record(`${short}.${key}`, args, result, replaced);
+            return replaced;
+        });
+    } catch { }
 }
 
 let storeRef: Record<string, any> | undefined;
@@ -609,14 +617,17 @@ function wrapStore(store: Record<string, any>) {
     }
 }
 
+/** ファイルが読み込まれたら包む。ループの中で関数を作らないよう、1 つずつここで待つ（api/patcher.ts を参照） */
+function watchUtilPath(path: string) {
+    waitForFilePath(path, exports => {
+        if (isObject(exports) && !isProxyLike(exports)) {
+            try { wrapUtils(path, exports); } catch (err) { log("warn", "グラデーションの計算を包めませんでした", err); }
+        }
+    });
+}
+
 function watchGradientModules() {
-    for (const path of UTIL_PATHS) {
-        waitForFilePath(path, exports => {
-            if (isObject(exports) && !isProxyLike(exports)) {
-                try { wrapUtils(path, exports); } catch (err) { log("warn", "グラデーションの計算を包めませんでした", err); }
-            }
-        });
-    }
+    for (const path of UTIL_PATHS) watchUtilPath(path);
     waitForFilePath(STORE_PATH, exports => {
         const store = isObject(exports) ? exports.default : undefined;
         if (isObject(store) && !isProxyLike(store)) {
@@ -1032,23 +1043,27 @@ function watchOverrides() {
     waitForFilePath(OVERRIDES_PATH, exports => {
         if (!isObject(exports) || isProxyLike(exports)) return;
         for (const key of OVERRIDE_HOOKS) {
-            if (typeof exports[key] !== "function") continue;
-            let samples = 0;
-            try {
-                after(exports, key, (_args, result) => {
-                    if (!photoMode) return undefined;
-                    const cleared = clearOverride(result);
-                    if (samples < 1) {
-                        samples++;
-                        gradientState.overrideSamples.push(`${key}: ${describeDeep(result, 1).slice(0, 60)} → ${describeDeep(cleared, 1).slice(0, 60)}`);
-                    }
-                    return cleared === result ? undefined : cleared;
-                });
-            } catch (err) {
-                log("warn", `${key} を包めませんでした`, err);
-            }
+            if (typeof exports[key] === "function") wrapOverride(exports, key);
         }
     });
+}
+
+/** 写真のとき、帯の色を透明にする。包む関数はループの中で作らない（api/patcher.ts を参照） */
+function wrapOverride(exports: Record<string, any>, key: string) {
+    let samples = 0;
+    try {
+        after(exports, key, (_args, result) => {
+            if (!photoMode) return undefined;
+            const cleared = clearOverride(result);
+            if (samples < 1) {
+                samples++;
+                gradientState.overrideSamples.push(`${key}: ${describeDeep(result, 1).slice(0, 60)} → ${describeDeep(cleared, 1).slice(0, 60)}`);
+            }
+            return cleared === result ? undefined : cleared;
+        });
+    } catch (err) {
+        log("warn", `${key} を包めませんでした`, err);
+    }
 }
 
 function watchThemedGradientPath(path: string) {

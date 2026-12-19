@@ -28,6 +28,12 @@
 // 「(native stack depth)」であふれたのは、輪の中に包み（apply を通る）があるからだと考えている。
 // 同じ関数が、包みの中で自分を 20 回入れ子に呼んだら、それより深い呼び出しでは Nexcord の処理を飛ばして
 // 元の処理だけを呼ぶ（Nexcord の処理が輪を作っていたなら、ここで輪が切れる）。どの関数だったかは知らせる。
+//
+// v0.0.41 の実機で、本当の原因が分かった。Discord の iOS 版の Hermes は、外から読み込んだ JS の let・const を
+// ループの 1 回ごとに分けない（関数全体で 1 つの変数になる）。instead のつなぎをループの中のアロー関数で
+// 作っていたので、2 つ以上重なると、つなぎ先がみな最後のパッチになり、パッチが自分を呼び続けていた
+// （送信の関数に 3 つ重なっていた）。つなぎは linkInstead（ループの外の関数）で作る。
+// 同じ形がほかに入らないよう、scripts/loopClosures の検査をテストと組み立てで流している。
 
 import { crumb, freezeCrumbs, holdCrumbs } from "../lib/crumbs";
 import { setProperty } from "../lib/props";
@@ -212,6 +218,32 @@ export function patchCount(target: any, method: string) {
     return state ? { instead: state.instead.length, before: state.before.size, after: state.after.size } : undefined;
 }
 
+/**
+ * instead パッチを 1 つ、次の関数（next）につなぐ。
+ * ループの中でアロー関数を作ると、Discord の Hermes ではつなぎ先がみな最後のものになり、
+ * パッチが自分を呼び続ける（v0.0.41 までの送信できない原因）。関数の引数は呼ぶたびに新しいので、ここで作る。
+ */
+function linkInstead(method: string, hook: InsteadHook, next: AnyFn): AnyFn {
+    return (...a: any[]) => {
+        try {
+            return hook(a, next);
+        } catch (err) {
+            // 呼び出しが深すぎるエラーは、やり直すと倍々に増えて固まるので、そのまま外へ
+            if (isStackOverflow(err)) throw err;
+            const key = `${method}：${err instanceof Error ? err.name : typeof err}`;
+            const n = patchDepthState.caught[key] ?? 0;
+            patchDepthState.caught[key] = n + 1;
+            if (n === 0) {
+                const title = `instead パッチ（${method}）で ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`;
+                freezeCrumbs(title);
+                log("error", `instead パッチ（${method}）でエラー`, err);
+                notify(errorListeners, title, err);
+            }
+            return next(...a);
+        }
+    };
+}
+
 function getState(target: any, method: string): PatchState {
     const current = target[method];
     if (typeof current !== "function") throw new TypeError(`${method} は関数ではありません`);
@@ -254,28 +286,9 @@ function getState(target: any, method: string): PatchState {
                 result = state.original.apply(this, args);
             } else {
                 const self = this;
+                // つなぎは linkInstead で作る（ループの中で関数を作らない。ファイルの頭の説明を参照）
                 let call: AnyFn = (...a: any[]) => state.original.apply(self, a);
-                for (const hook of state.instead) {
-                    const next = call;
-                    call = (...a: any[]) => {
-                        try {
-                            return hook(a, next);
-                        } catch (err) {
-                            // 呼び出しが深すぎるエラーは、やり直すと倍々に増えて固まるので、そのまま外へ
-                            if (isStackOverflow(err)) throw err;
-                            const key = `${method}：${err instanceof Error ? err.name : typeof err}`;
-                            const n = patchDepthState.caught[key] ?? 0;
-                            patchDepthState.caught[key] = n + 1;
-                            if (n === 0) {
-                                const title = `instead パッチ（${method}）で ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`;
-                                freezeCrumbs(title);
-                                log("error", `instead パッチ（${method}）でエラー`, err);
-                                notify(errorListeners, title, err);
-                            }
-                            return next(...a);
-                        }
-                    };
-                }
+                for (const hook of state.instead) call = linkInstead(method, hook, call);
                 result = call(...args);
             }
 

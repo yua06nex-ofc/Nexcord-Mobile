@@ -278,6 +278,23 @@ const WRAPPED = Symbol.for("nexcord.settingsEntry.wrapped");
  * 一覧の画面に渡される node（設定の木の節）から、見出しの配列を探して「Nexcord」を足す。
  * 配列がそのまま入っていればそこへ、見出しを返す関数（useSections など）なら戻り値へ足す。
  */
+/**
+ * 項目の並びを返す関数を包み、Nexcord の項目を足す。包む関数はループの中で作らない
+ * （Hermes では、どれもループの最後の関数を呼んでしまうため。api/patcher.ts を参照）
+ */
+function sectionsAdder(value: (...args: unknown[]) => unknown) {
+    const replacement = function (this: unknown, ...args: unknown[]) {
+        const result = value.apply(this, args);
+        try {
+            return isSectionArray(result) ? addSectionTo(result) : result;
+        } catch {
+            return result;
+        }
+    };
+    Object.defineProperty(replacement, WRAPPED, { value: true });
+    return replacement;
+}
+
 export function injectIntoNode(node: unknown, depth = 3): boolean {
     if (typeof node === "string" && configRef?.[node]) node = configRef[node];
     if (!isObject(node) || depth < 0) return false;
@@ -294,15 +311,7 @@ export function injectIntoNode(node: unknown, depth = 3): boolean {
         const value = node[key];
         if (typeof value !== "function" || !/section|children|items|settings|rows/i.test(key)) continue;
         if (value[WRAPPED]) { wrapped = true; continue; }
-        const replacement = function (this: unknown, ...args: unknown[]) {
-            const result = value.apply(this, args);
-            try {
-                return isSectionArray(result) ? addSectionTo(result) : result;
-            } catch {
-                return result;
-            }
-        };
-        Object.defineProperty(replacement, WRAPPED, { value: true });
+        const replacement = sectionsAdder(value);
         try {
             node[key] = replacement;
             wrapped = node[key] === replacement || wrapped;

@@ -48,11 +48,20 @@ function strip(args: any[]): any[] | void {
     }
 }
 
+/** export を 1 つ読む。読めなければ undefined（ループの中で let を後から入れる形にしないため。api/patcher.ts を参照） */
+function readExport(exports: any, key: string): unknown {
+    try { return exports[key]; } catch { return undefined; }
+}
+
+/** ファイルが読み込まれたら手を入れる。ループの中で関数を作らないよう、1 つずつここで待つ */
+function watchPath(path: string) {
+    return waitForFilePath(path, exports => patchModule(path, exports));
+}
+
 function patchModule(path: string, exports: any) {
     if (!active || !exports || typeof exports !== "object") return;
     for (const key of Object.keys(exports)) {
-        let value: unknown;
-        try { value = exports[key]; } catch { continue; }
+        const value = readExport(exports, key);
         if (typeof value !== "function" || (value as any).prototype?.isReactComponent) continue;
         try {
             cleanups.push(before(exports, key, strip));
@@ -80,7 +89,7 @@ export default definePlugin({
                 noPromosState.names = names ? "見つけた" : "形が違う";
             }));
         }
-        for (const path of PATHS) cleanups.push(waitForFilePath(path, exports => patchModule(path, exports)));
+        for (const path of PATHS) cleanups.push(watchPath(path));
     },
     stop() {
         active = false;

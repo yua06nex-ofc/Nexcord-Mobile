@@ -121,9 +121,10 @@ export function findAll(filter: Filter, options: FindOptions = {}, limit = Infin
         const exports = rec.publicModule?.exports as any;
         if (exports == null) continue;
 
-        let hit: unknown;
-        if (safeTest(filter, exports)) hit = options.preferDefault && exports.default != null ? exports.default : exports;
-        else if (exports.default != null && safeTest(filter, exports.default)) hit = exports.default;
+        // let で後から入れる形にしない（ループの中の let は、Hermes では前の回の値が残ることがあるため）
+        const hit = safeTest(filter, exports) ? (options.preferDefault && exports.default != null ? exports.default : exports)
+            : exports.default != null && safeTest(filter, exports.default) ? exports.default
+            : undefined;
         if (hit === undefined) continue;
 
         results.push(hit);

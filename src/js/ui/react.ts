@@ -7,7 +7,7 @@
 // Nexcord の画面は、Discord に入っている React と React Native の部品で描く。
 // 別の React を持ち込むとフックが動かないので、必ず Discord のものを Metro から探して使う。
 
-import { byProps, find, nameOf } from "../metro";
+import { byName, byProps, find } from "../metro";
 
 export interface ReactLike {
     createElement(type: unknown, props?: unknown, ...children: unknown[]): unknown;
@@ -55,7 +55,7 @@ export function getReactNative(): ReactNativeLike {
     for (const part of RN_PARTS) {
         parts[part] = part === "StyleSheet" ? find(byProps("create", "flatten", "hairlineWidth"))
             : part === "Linking" ? find(byProps("openURL", "canOpenURL"))
-            : find(m => nameOf(m) === part);
+            : find(byName(part));
     }
     const missing = RN_PARTS.filter(p => !parts[p] && !OPTIONAL_PARTS.includes(p));
     if (missing.length) throw new Error(`React Native の部品が見つかりません: ${missing.join(", ")}`);

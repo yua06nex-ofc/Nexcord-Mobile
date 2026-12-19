@@ -449,6 +449,10 @@ export function partsFor(group: any, global: RowParts = getRowParts()): RowParts
 
 let assetIds: Map<string, number> | null = null;
 
+function assetAt(registry: any, id: number): any {
+    try { return registry.getAssetByID(id); } catch { return undefined; }
+}
+
 /** Discord のアセット（画像）の番号を名前で探す。見つからなければ undefined */
 export function findAssetId(name: string): number | undefined {
     if (!assetIds) {
@@ -458,8 +462,7 @@ export function findAssetId(name: string): number | undefined {
         // 番号は 1 から順に振られる。続けて見つからなくなったら終わり
         let misses = 0;
         for (let id = 1; id < 200000 && misses < 64; id++) {
-            let asset: any;
-            try { asset = registry.getAssetByID(id); } catch { asset = undefined; }
+            const asset = assetAt(registry, id);
             if (!asset) { misses++; continue; }
             misses = 0;
             if (typeof asset.name === "string" && !ids.has(asset.name)) ids.set(asset.name, id);
@@ -499,31 +502,40 @@ function buildRows(message: any, channel: any, parts: RowParts): unknown[] {
         actionSheetState.lastError = "ActionSheetRow が見つかりません";
         return [];
     }
-    const React = getReact();
     const rows: unknown[] = [];
     for (const action of actions.values()) {
-        try {
-            if (action.filter && !action.filter(message, channel)) continue;
-            const label = typeof action.label === "function" ? action.label(message, channel) : action.label;
-            rows.push(React.createElement(Row, {
-                key: `nexcord-${action.id}`,
-                label,
-                icon: iconOf(typeof action.icon === "function" ? action.icon(message, channel) : action.icon, Icon),
-                onPress: () => {
-                    hideSheet();
-                    // Discord のメニューが閉じてから、Nexcord の画面を開く
-                    runLater(() => {
-                        try {
-                            action.onPress(message, channel);
-                        } catch (err) {
-                            log("error", `長押しメニューの「${label}」でエラーが出ました`, err);
-                        }
-                    });
-                }
-            }));
-        } catch (err) {
-            log("error", `長押しメニューの行（${action.id}）を作れませんでした`, err);
-        }
+        const row = actionRow(Row, Icon, action, message, channel);
+        if (row !== undefined) rows.push(row);
     }
     return rows;
+}
+
+/**
+ * 長押しメニューの 1 行。出さない行は undefined。
+ * 押したときの関数はループの中で作らない（Hermes では、どの行もループの最後の行の処理になるため。api/patcher.ts を参照）
+ */
+function actionRow(Row: any, Icon: any, action: MessageActionDef, message: any, channel: any): unknown {
+    try {
+        if (action.filter && !action.filter(message, channel)) return undefined;
+        const label = typeof action.label === "function" ? action.label(message, channel) : action.label;
+        return getReact().createElement(Row, {
+            key: `nexcord-${action.id}`,
+            label,
+            icon: iconOf(typeof action.icon === "function" ? action.icon(message, channel) : action.icon, Icon),
+            onPress: () => {
+                hideSheet();
+                // Discord のメニューが閉じてから、Nexcord の画面を開く
+                runLater(() => {
+                    try {
+                        action.onPress(message, channel);
+                    } catch (err) {
+                        log("error", `長押しメニューの「${label}」でエラーが出ました`, err);
+                    }
+                });
+            }
+        });
+    } catch (err) {
+        log("error", `長押しメニューの行（${action.id}）を作れませんでした`, err);
+        return undefined;
+    }
 }

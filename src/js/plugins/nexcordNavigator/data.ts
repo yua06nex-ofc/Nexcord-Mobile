@@ -99,6 +99,24 @@ function safe<T>(fn: () => T, fallback: T): T {
     }
 }
 
+// ループの中で safe(() => …) を作らないための入口（Hermes では、ループの中で作った関数がループの変数を
+// 1 回ごとに分けて覚えないため。その場で呼ぶだけなら害はないが、形をそろえて検査で見つけやすくする。api/patcher.ts を参照）
+function guildOf(src: NavSource, id: string) {
+    return safe(() => src.guild(id), undefined);
+}
+
+function channelsOfGuild(src: NavSource, id: string) {
+    return safe(() => src.channelsOf(id), []);
+}
+
+/** 未読があるかもしれないサーバーか（分からなければ、あるかもしれないとする）。ミュートは、メンションがあるときだけ */
+function mayHaveUnread(src: NavSource, id: string) {
+    const mentions = () => safe(() => src.guildMentions(id), 0);
+    if (safe(() => src.guildUnread(id), undefined) === false && !mentions()) return false;
+    if (safe(() => src.muted(id), false) && !mentions()) return false;
+    return true;
+}
+
 export function channelItem(src: NavSource, channel: NavChannel | undefined): NavItem | null {
     if (!channel || !isOpenable(channel)) return null;
     const type = channel.type ?? 0;
@@ -185,10 +203,8 @@ export function unreadItems(src: NavSource, limit = 40) {
         if (item && (item.unread || item.mentions) && (!item.muted || item.mentions)) found.push({ item, order: order++ });
     }
     for (const guild of safe(() => src.guilds(), [])) {
-        const hasUnread = safe(() => src.guildUnread(guild.id), undefined);
-        if (hasUnread === false && !safe(() => src.guildMentions(guild.id), 0)) continue;
-        if (safe(() => src.muted(guild.id), false) && !safe(() => src.guildMentions(guild.id), 0)) continue;
-        for (const channel of safe(() => src.channelsOf(guild.id), [])) {
+        if (!mayHaveUnread(src, guild.id)) continue;
+        for (const channel of channelsOfGuild(src, guild.id)) {
             const item = channelItem(src, channel);
             if (item && (item.unread || item.mentions) && (!item.muted || item.mentions)) found.push({ item, order: order++ });
         }
@@ -217,7 +233,7 @@ export function unreadGroups(src: NavSource, limit = Infinity): UnreadGroup[] {
         const key = item.kind === "dm" ? "dm" : `g:${item.guildId ?? "?"}`;
         let group = groups.get(key);
         if (!group) {
-            const guild = item.guildId ? safe(() => src.guild(item.guildId!), undefined) : undefined;
+            const guild = item.guildId ? guildOf(src, item.guildId) : undefined;
             group = { key, guild: guild ? guildItem(src, guild) : undefined, items: [], mentions: 0 };
             groups.set(key, group);
             order.push(key);
@@ -340,7 +356,7 @@ export function mineFolderViews(saved: readonly SavedFolder[]): NavFolderView[] 
 export function folderContents(src: NavSource, folder: NavFolderView) {
     const items: NavItem[] = [];
     for (const id of folder.guildIds) {
-        const guild = safe(() => src.guild(id), undefined);
+        const guild = guildOf(src, id);
         if (guild) items.push(guildItem(src, guild));
     }
     return {
@@ -422,7 +438,7 @@ export function searchItems(src: NavSource, query: string, limit = 40) {
     for (const channel of safe(() => src.privateChannels(), [])) consider(channelItem(src, channel));
     for (const guild of safe(() => src.guilds(), [])) {
         consider(guildItem(src, guild));
-        for (const channel of safe(() => src.channelsOf(guild.id), [])) consider(channelItem(src, channel));
+        for (const channel of channelsOfGuild(src, guild.id)) consider(channelItem(src, channel));
     }
     found.sort((a, b) => a.score - b.score);
     return found.slice(0, limit).map(f => f.item);

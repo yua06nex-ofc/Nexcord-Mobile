@@ -56,6 +56,26 @@ function safe<T>(fn: () => T, fallback: T): T {
     }
 }
 
+/** Object.keys。読めなければ空 */
+function keysOf(value: unknown): string[] {
+    try {
+        return value && (typeof value === "object" || typeof value === "function") ? Object.keys(value) : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * モジュールの export の名前と default の名前（設定画面の部品を見るとき用）。
+ * ループの中で safe(() => …) を作らないよう、1 つずつここで調べる（api/patcher.ts を参照）
+ */
+function describeExports(mod: { id: unknown; isInitialized?: boolean; publicModule?: { exports?: unknown; }; }): string {
+    const exports = safe(() => mod.isInitialized ? mod.publicModule?.exports : requireModule(mod.id), undefined) as any;
+    const keys = keysOf(exports).slice(0, 30);
+    const def = safe(() => nameOf(exports?.default) ?? typeof exports?.default, "");
+    return `[${keys.join(",")}] default=${def}`;
+}
+
 export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: string; bundleSource?: string; } | undefined) {
     const g = globalThis as any;
     const lines: string[] = [];
@@ -218,10 +238,7 @@ export function collectSettingsDetails() {
             continue;
         }
         // 中身も見たいものは初期化して export を並べる
-        const exports = safe(() => mod.isInitialized ? mod.publicModule?.exports : requireModule(mod.id), undefined) as any;
-        const keys = safe(() => exports && typeof exports === "object" || typeof exports === "function" ? Object.keys(exports).slice(0, 30) : [], [] as string[]);
-        const def = safe(() => nameOf(exports?.default) ?? typeof exports?.default, "");
-        lines.push(`* ${String(mod.id)} ${path} → [${keys.join(",")}] default=${def}`);
+        lines.push(`* ${String(mod.id)} ${path} → ${describeExports(mod)}`);
     }
     if (!paths.length) {
         // パスがない場合は、初期化済みの export に Setting を含むものを並べる
@@ -229,7 +246,7 @@ export function collectSettingsDetails() {
             if (!mod.isInitialized) continue;
             const exports = mod.publicModule?.exports as any;
             if (!exports || typeof exports !== "object") continue;
-            const keys = safe(() => Object.keys(exports), [] as string[]);
+            const keys = keysOf(exports);
             if (keys.some(k => /setting/i.test(k))) lines.push(`  ${String(mod.id)} [${keys.slice(0, 20).join(",")}]`);
             if (lines.length > 200) break;
         }
