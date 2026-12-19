@@ -22,9 +22,9 @@ import { log } from "../../logger";
 import { byStoreName, find, nameOf, waitForFilePath } from "../../metro";
 import { haptic } from "../../native/haptics";
 import { openDirectMessages, openGuild } from "../../native/navigate";
-import { solidPalette } from "../../theme";
+import { panelColors, solidPalette } from "../../theme";
 import { Icon } from "../../ui/icons";
-import { LiquidGlass } from "../../ui/LiquidGlass";
+import { LiquidGlass, nativeGlassKind } from "../../ui/LiquidGlass";
 import { getBoundary } from "../../ui/overlay";
 import { COLORS, withAlpha } from "../../ui/panelColors";
 import { getReact, getReactNative, h } from "../../ui/react";
@@ -33,7 +33,7 @@ import { wrapExports } from "../../ui/wrapPart";
 import { openMireiBar } from "../mireiAI/ui";
 import { openNavigator } from "../nexcordNavigator";
 import { discordSource } from "../nexcordNavigator/stores";
-import { activeTab, serverTarget, type TabDef, type TabId, visibleTabs } from "./tabs";
+import { activeTab, serverTarget, type TabDef, type TabId, tabsWidth, visibleTabs } from "./tabs";
 
 const NAME = "NexcordTabBar";
 const YOU_BAR = "modules/main_tabs_v2/native/you_bar/";
@@ -150,7 +150,7 @@ function accentColor() {
     return solidPalette()?.accent ?? COLORS.accent;
 }
 
-function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labels: boolean; }) {
+function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labels: boolean; width: number; }) {
     const { View, Text, Pressable } = getReactNative();
     const { tab, selected, accent } = props;
     const color = selected ? accent : withAlpha(COLORS.text, 0.8);
@@ -160,9 +160,9 @@ function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labe
         accessibilityRole: "button",
         accessibilityLabel: tab.a11y,
         accessibilityState: { selected },
-        style: ({ pressed }: { pressed: boolean; }) => ({ flex: 1, alignItems: "center", transform: [{ scale: pressed ? 0.92 : 1 }] })
+        style: ({ pressed }: { pressed: boolean; }) => ({ width: props.width, alignItems: "center", transform: [{ scale: pressed ? 0.92 : 1 }] })
     },
-    <View style={{ width: 58, height: props.labels ? 50 : 42, alignItems: "center", justifyContent: "center" }}>
+    <View style={{ width: Math.min(58, props.width - 4), height: props.labels ? 50 : 42, alignItems: "center", justifyContent: "center" }}>
         {selected ? <LiquidGlass radius={props.labels ? 17 : 15} accent={accent} variant="clear" sheen={false} tint={`${accent}38`} interactive /> : null}
         <Icon name={tab.icon} size={props.labels ? 23 : 25} color={color} active={selected} />
         {props.labels ? <Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: selected ? "800" : "600", marginTop: 2, letterSpacing: -0.1 }}>{tab.label}</Text> : null}
@@ -171,18 +171,20 @@ function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labe
 
 /** 名前と状態の欄の代わりに出すタブの並び */
 function NexcordTabs() {
-    const { View } = getReactNative();
+    const { View, Dimensions } = getReactNative();
     const guildId = useSelectedGuildId();
     tabBarState.renders++;
     const selected = activeTab(guildId);
     const accent = accentColor();
     const labels = settings.store.showLabels !== false;
     const tabs = visibleTabs({ navigator: isRunning("NexcordNavigator"), mirei: isRunning("MireiAI") });
+    const width = tabsWidth(Dimensions?.get?.("window")?.width ?? 390);
+    const each = Math.floor(width / Math.max(1, tabs.length));
     // タブの間を押しても、外側（Discord の「あなた」の画面を開く押し場所）に届かないようにする
     return h(View, {
         onStartShouldSetResponder: () => true,
-        style: { flex: 1, flexDirection: "row", alignItems: "center", alignSelf: "stretch", paddingHorizontal: 2 }
-    }, ...tabs.map(tab => h(TabButton, { key: tab.id, tab, selected: tab.id === selected, accent, labels })));
+        style: { width, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }
+    }, ...tabs.map(tab => h(TabButton, { key: tab.id, tab, selected: tab.id === selected, accent, labels, width: each })));
 }
 
 /** ベル：押せるまま（Discord の部品をほとんど透明にして残す）、上に Nexcord の通知のアイコンを重ねる */
@@ -230,19 +232,34 @@ function noteShape(label: string, out: unknown) {
     } catch { }
 }
 
-/** 帯の地を Liquid Glass にする。元の箱（View）の形と角の丸みはそのまま使い、中身と地の色だけ差し替える */
+/** 帯の角の丸み（元の箱に丸みがなければ、v0.0.42 の実機の帯に近い丸み） */
+const BAR_RADIUS = 24;
+
+/** 帯の地のガラス。本物のガラスでないときは、半透明の地を敷いて文字を読みやすくする（Discord のぼかしの部品は、黒や白で塗られた） */
+function BarGlass(props: { radius: number; }) {
+    const { View } = getReactNative();
+    const accent = accentColor();
+    const native = nativeGlassKind();
+    const base = panelColors().base ?? "#1e1f22";
+    return (
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: props.radius, overflow: "hidden" }}>
+            {native === "liquid" ? null : <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: withAlpha(base, 0.62) }} />}
+            <LiquidGlass radius={props.radius} accent={accent} variant="regular" />
+        </View>
+    );
+}
+
+/** 帯の地を Liquid Glass にする。元の箱（View）の形はそのまま使い、中身と地の色だけ差し替える */
 function glassBackground(out: unknown) {
     const React = getReact();
     const { View } = getReactNative();
-    const accent = accentColor();
     if (isElementLike(out) && typeof React.cloneElement === "function" && (typeof out.type === "string" || /View/.test(typeName(out.type)))) {
         const style = flattenStyle(out.props.style);
-        const radius = typeof style.borderRadius === "number" ? style.borderRadius : 0;
-        return React.cloneElement(out as any, { style: [out.props.style, { backgroundColor: "transparent", overflow: "hidden" }] },
-            h(LiquidGlass, { key: "nexcord-glass", radius, accent, variant: "regular", blur: true }));
+        const radius = typeof style.borderRadius === "number" && style.borderRadius > 0 ? style.borderRadius : BAR_RADIUS;
+        return React.cloneElement(out as any, { style: [out.props.style, { backgroundColor: "transparent", borderRadius: radius, overflow: "hidden" }] },
+            h(BarGlass, { key: "nexcord-glass", radius }));
     }
-    return h(View, { pointerEvents: "none", style: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } },
-        h(LiquidGlass, { radius: 0, accent, variant: "regular", blur: true }));
+    return h(View, { pointerEvents: "none", style: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } }, h(BarGlass, { radius: BAR_RADIUS }));
 }
 
 // ---- Discord の部品を包む ----

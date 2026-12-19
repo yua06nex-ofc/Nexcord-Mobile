@@ -9,8 +9,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { activeTab, serverTarget, TABS, visibleTabs } from "../src/js/plugins/nexcordTabBar/tabs";
-import { hasIcon } from "../src/js/ui/icons";
+import { activeTab, serverTarget, TABS, tabsWidth, visibleTabs } from "../src/js/plugins/nexcordTabBar/tabs";
+import { gradientBands } from "../src/js/ui/customizeModel";
+import { alphaBands, hasIcon, splitAlpha } from "../src/js/ui/icons";
 import { glassNativeId, nativeGlassKind } from "../src/js/ui/LiquidGlass";
 import { wrapExports, wrapPart } from "../src/js/ui/wrapPart";
 
@@ -74,4 +75,22 @@ test("本物のガラスの目印（tweak 0.0.19 の Glass.m が読む形）", (
     } finally {
         g.__NEXCORD_NATIVE__ = saved;
     }
+});
+
+test("タブの並びの幅は画面の幅から決める（名前の欄には幅がないため）", () => {
+    assert.equal(tabsWidth(430), 240);
+    assert.equal(tabsWidth(320), 170, "狭くても 170 は取る");
+    assert.equal(tabsWidth(1024), 360, "iPad でも広げすぎない");
+    assert.equal(tabsWidth(Number.NaN), 200);
+});
+
+test("グラデーションの透明度は、色と分けて渡す（rgba のつやが白い不透明になった件）", () => {
+    assert.deepEqual(splitAlpha("rgba(255, 255, 255, 0.2)"), ["#ffffff", 0.2]);
+    assert.deepEqual(splitAlpha("#abc"), ["#aabbcc", 1]);
+    assert.deepEqual(splitAlpha("#F47FB280"), ["#f47fb2", 128 / 255]);
+    assert.equal(splitAlpha("red"), undefined);
+    const bands = alphaBands(["rgba(255,0,0,1)", "rgba(0,0,255,0)"], 0, 3);
+    const solid = gradientBands(["#ff0000", "#0000ff"], 0, 3);
+    assert.equal(bands.direction, solid.direction);
+    assert.deepEqual(bands.bands, ["rgba(0, 0, 255, 0)", "rgba(128, 0, 128, 0.5)", "rgba(255, 0, 0, 1)"], "元の帯と同じ向きで、透明度もつなぐ");
 });

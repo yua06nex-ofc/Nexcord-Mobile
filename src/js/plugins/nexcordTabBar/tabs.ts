@@ -37,6 +37,15 @@ export function activeTab(guildId: string | null | undefined): TabId {
 }
 
 /**
+ * タブの並びの幅。名前の欄には幅が決まっていない（v0.0.43 の実機で、タブが 1 か所に重なった）ので、画面の幅から決める。
+ * 左のアバター（約 105）と右のベル（約 85）の分を引く
+ */
+export function tabsWidth(screenWidth: number) {
+    const width = Number.isFinite(screenWidth) && screenWidth > 0 ? screenWidth : 390;
+    return Math.round(Math.max(170, Math.min(360, width - 190)));
+}
+
+/**
  * サーバーのタブを押したときに開くサーバー。いまサーバーを開いていれば undefined（そのまま）。
  * 最後に開いていたサーバー、なければ一覧のいちばん上
  */

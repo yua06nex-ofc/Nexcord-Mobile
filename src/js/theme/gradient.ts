@@ -85,6 +85,8 @@ export const gradientState = {
     /** 写真のとき：メッセージの一覧のすぐ後ろに写真を敷いた部品と、その元の形（部品ごとに最初の 1 回） */
     behindParts: [] as string[],
     behindShapes: [] as string[],
+    /** 写真のとき：地の色を透明にしたネイティブの部品（チャットの一覧・入力欄）。部品ごとに、元の色と回数 */
+    nativeGround: {} as Record<string, { found: boolean; before: string; count: number; }>,
     /** iOS のぼかしの部品の形 */
     blurParts: [] as string[]
 };
@@ -485,6 +487,7 @@ export function gradientReport() {
         lines.push(`  写真：グラデーションの土台 ${gradientState.linearParts.join(", ") || "まだ見つからない"} / 写真にした ${gradientState.linearHits} 回・テーマの色ではないので残した ${gradientState.linearKept} 回${gradientState.linearKeptSamples.length ? `（${gradientState.linearKeptSamples.join(" / ")}）` : ""}`);
         if (gradientState.photoShapes.length) lines.push(`  写真：地を描く部品の形 ${gradientState.photoShapes.join(" / ")}`);
         lines.push(`  写真：メッセージの一覧の後ろ ${gradientState.behindParts.join(", ") || "まだ見つからない"} / 元の形 ${gradientState.behindShapes.join(" / ") || "まだ描いていない"}`);
+        lines.push(`  写真：ネイティブの部品の地 ${nativeGroundReport()}`);
         if (gradientState.overrideSamples.length) lines.push(`  写真：透明にした帯の色 ${gradientState.overrideSamples.join(" / ")}`);
     }
     if (gradientState.blurParts.length) lines.push(`  ぼかしの部品: ${gradientState.blurParts.join(" / ")}`);
@@ -981,6 +984,93 @@ function behindComponent(holder: Record<string, any>, key: string, label: string
     return false;
 }
 
+// ---- チャットの一覧・入力欄のネイティブの部品の地の色 ----
+// iOS のチャットの一覧（DCDChat）と入力欄（DCDChatInput）はネイティブの部品で、地の色を style とは別の
+// backgroundColor で受け取る。写真のとき、Discord はここに 9 割ほど不透明な暗い色（一覧）や、グラデーションの端の色
+// （入力欄のまわりの帯、#271c33 など）を渡すので、後ろに敷いた写真が隠れていた（v0.0.43 の実機で、チャットだけ
+// 一覧の 3 分の 1 の明るさになり、入力欄のまわりが紫の帯になった）。写真のときだけ、この色を透明にする。
+
+const NATIVE_GROUND_PARTS: readonly (readonly [string, string])[] = [
+    ["../discord_common/js/packages/rtn-codegen/js/ChatNativeComponent.tsx", "チャットの一覧"],
+    ["../discord_common/js/packages/rtn-codegen/js/ChatInputNativeComponent.tsx", "入力欄"]
+];
+const CLEAR = "#00000000";
+
+/** 見える色か（透明・ほぼ透明でない） */
+function visibleColor(value: unknown) {
+    const c = readColor(value);
+    return !!c && c[3] > 0.02;
+}
+
+/**
+ * ネイティブの部品に渡す props の地の色（backgroundColor と style の backgroundColor）を透明にした写しを返す。
+ * 変えるものがないときは、同じ props を返す。note には元の色を渡す
+ */
+export function clearGroundProps<T>(props: T, note?: (before: string) => void): T {
+    if (!isObject(props)) return props;
+    const src = props as Record<string, any>;
+    let next: Record<string, any> | undefined;
+    if (visibleColor(src.backgroundColor)) {
+        next = { ...src, backgroundColor: CLEAR };
+        note?.(String(src.backgroundColor));
+    }
+    const styleColor = flattenStyle(src.style).backgroundColor;
+    if (visibleColor(styleColor)) {
+        next = { ...(next ?? src), style: [src.style, { backgroundColor: "transparent" }] };
+        note?.(`style ${String(styleColor)}`);
+    }
+    return (next ?? props) as T;
+}
+
+function noteNativeGround(label: string, before: string) {
+    const entry = gradientState.nativeGround[label];
+    if (!entry) return;
+    entry.count++;
+    if (!entry.before.includes(before) && entry.before.length < 80) entry.before = entry.before ? `${entry.before}, ${before}` : before;
+}
+
+function nativeGroundReport() {
+    const parts = NATIVE_GROUND_PARTS.map(([, label]) => {
+        const entry = gradientState.nativeGround[label];
+        if (!entry) return `${label} まだ見つからない`;
+        if (!entry.found) return `${label} 包めない`;
+        return entry.count ? `${label} ${entry.before} → 透明（${entry.count} 回）` : `${label} 包んだ（まだ写真で描いていない）`;
+    });
+    return parts.join(" / ");
+}
+
+/** ネイティブの部品（default）を、写真のときだけ地の色を透明にして描く部品に差し替える。差し替えられたら true */
+export function wrapNativeGround(exports: Record<string, any>, label: string): boolean {
+    const original = exports.default;
+    if (original == null || (typeof original !== "string" && typeof original !== "function" && typeof original !== "object")) return false;
+    const React = getReact() as { forwardRef?: (render: (props: any, ref: any) => unknown) => any; createElement?: (...args: any[]) => unknown; };
+    if (typeof React.forwardRef !== "function" || typeof React.createElement !== "function") return false;
+    const create = React.createElement;
+    // 部品の中で使う ref（スクロールなどの命令）は、そのまま元の部品に渡す
+    const Wrapped = React.forwardRef((props: Record<string, any>, ref: unknown) => {
+        const next = photoMode ? clearGroundProps(props, before => noteNativeGround(label, before)) : props;
+        return create(original, ref == null ? next : { ...next, ref });
+    });
+    try { Wrapped.displayName = `Nexcord(${typeof original === "string" ? original : label})`; } catch { }
+    try {
+        exports.default = Wrapped;
+    } catch {
+        return false;
+    }
+    return exports.default === Wrapped;
+}
+
+function watchNativeGround(path: string, label: string) {
+    waitForFilePath(path, exports => {
+        if (!isObject(exports) || isProxyLike(exports)) return;
+        try {
+            gradientState.nativeGround[label] = { found: wrapNativeGround(exports, label), before: "", count: 0 };
+        } catch (err) {
+            log("warn", `${label}の地の色を透明にできませんでした`, err);
+        }
+    });
+}
+
 /** 一覧のファイルの default を包む。default が包めなければ、名前に Chat を含む部品を包む */
 function watchBehindPart(path: string) {
     const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
@@ -1209,6 +1299,7 @@ function watchThemedGradients() {
     for (const path of THEMED_GRADIENT_PATHS) watchThemedGradientPath(path);
     for (const path of PHOTO_BACKGROUND_PATHS) watchBackgroundPart(path);
     for (const path of PHOTO_BEHIND_PATHS) watchBehindPart(path);
+    for (const [path, label] of NATIVE_GROUND_PARTS) watchNativeGround(path, label);
     try { watchLinearGradients(); } catch (err) { log("warn", "グラデーションの土台を探せませんでした", err); }
     try { watchOverrides(); } catch { }
 }

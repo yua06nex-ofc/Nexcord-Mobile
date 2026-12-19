@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { clearColor, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoBehind, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto } from "../src/js/theme/gradient";
+import { clearColor, clearGroundProps, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoBehind, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto, wrapNativeGround } from "../src/js/theme/gradient";
 import { panelVeil, photoPlacement, usableOffset } from "../src/js/ui/ThemeBackground";
 import { setUIForTesting } from "../src/js/ui/react";
 import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
@@ -507,4 +507,41 @@ test("写真の置き方：箱にすき間ができないよう、ずらす量�
     assert.deepEqual(photoPlacement([76, 100], [314, 600], win), { left: -76, top: -100, width: 390, height: 844 });
     // 箱の大きさが分からないうちは、測った位置のまま
     assert.deepEqual(photoPlacement([40, 20], [0, 0], win), { left: -40, top: -20, width: 390, height: 844 });
+});
+
+test("ネイティブの部品の地：backgroundColor と style の地の色を透明にする（チャットの一覧が暗い板・入力欄が紫の帯になった件）", () => {
+    const seen: string[] = [];
+    const props = { backgroundColor: "#120f11e8", style: [{ flex: 1 }, { backgroundColor: "#271c33" }], rows: 3 };
+    const out = clearGroundProps(props, before => seen.push(before)) as any;
+    assert.equal(out.backgroundColor, "#00000000");
+    assert.deepEqual(out.style, [[{ flex: 1 }, { backgroundColor: "#271c33" }], { backgroundColor: "transparent" }]);
+    assert.equal(out.rows, 3, "ほかの項目はそのまま");
+    assert.deepEqual(seen, ["#120f11e8", "style #271c33"]);
+    assert.equal(props.backgroundColor, "#120f11e8", "元の props は変えない");
+    const clear = { backgroundColor: "#00000000", style: { backgroundColor: "transparent" } };
+    assert.equal(clearGroundProps(clear), clear, "透明ならそのまま");
+    const none = { style: { flex: 1 } };
+    assert.equal(clearGroundProps(none), none);
+});
+
+test("ネイティブの部品の差し替え：ref をそのまま渡し、写真でないときは props を変えない", () => {
+    const created: any[] = [];
+    const createElement = (type: unknown, props: any) => { created.push({ type, props }); return { type, props }; };
+    const forwardRef = (render: any) => ({ $$typeof: Symbol.for("react.forward_ref"), render });
+    setUIForTesting({ createElement, forwardRef } as any, {} as any);
+    try {
+        const exports: any = { default: "DCDChat" };
+        assert.equal(wrapNativeGround(exports, "チャットの一覧"), true);
+        assert.notEqual(exports.default, "DCDChat");
+        const ref = { current: null };
+        exports.default.render({ backgroundColor: "#120f11e8" }, ref);
+        assert.equal(created[0].type, "DCDChat");
+        assert.equal(created[0].props.ref, ref, "ref はそのまま");
+        assert.equal(created[0].props.backgroundColor, "#120f11e8", "写真でないときは変えない");
+        const frozen = Object.freeze({ default: "DCDChatInput" });
+        assert.equal(wrapNativeGround(frozen as any, "入力欄"), false, "書き換えられなければ false");
+        assert.equal(wrapNativeGround({ default: undefined } as any, "x"), false);
+    } finally {
+        setUIForTesting(undefined, undefined);
+    }
 });

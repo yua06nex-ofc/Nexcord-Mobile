@@ -172,6 +172,42 @@ export function Icon(props: { name: IconName; size?: number; color?: string; act
 
 let gradientId = 0;
 
+/** 色を [#rrggbb, 透明度] に分ける（#rgb・#rrggbb・#rrggbbaa・rgb()・rgba()）。読めなければ undefined */
+export function splitAlpha(color: string): [string, number] | undefined {
+    const hex2 = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    const v = color.trim();
+    let m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v);
+    if (m) return [`#${m[1]}${m[1]}${m[2]}${m[2]}${m[3]}${m[3]}`.toLowerCase(), 1];
+    m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(v);
+    if (m) return [`#${m[1].toLowerCase()}`, m[2] ? parseInt(m[2], 16) / 255 : 1];
+    m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(v);
+    if (m) return [`#${hex2(+m[1])}${hex2(+m[2])}${hex2(+m[3])}`, m[4] == null ? 1 : Math.max(0, Math.min(1, +m[4]))];
+    return undefined;
+}
+
+/** 透明度のある色の帯（SVG がないとき）。gradientBands と同じ向き・並びで、透明度もなめらかにつなぐ */
+export function alphaBands(colors: readonly string[], angle: number, count = 24) {
+    const stops = colors.map(splitAlpha).filter((c): c is [string, number] => !!c);
+    const list = stops.length >= 2 ? stops : stops.length === 1 ? [stops[0], stops[0]] : [["#000000", 1], ["#000000", 1]] as [string, number][];
+    const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const { direction, bands: order } = gradientBands(Array.from({ length: count }, (_, i) => `#${i.toString(16).padStart(2, "0")}0000`), angle, count);
+    // gradientBands の並び（逆向きなら逆）を、目印の色から読み取る
+    const reversed = order[0] !== "#000000";
+    const bands: string[] = [];
+    for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0 : i / (count - 1);
+        const pos = t * (list.length - 1);
+        const index = Math.min(list.length - 2, Math.floor(pos));
+        const f = pos - index;
+        const a = rgb(list[index][0]), b = rgb(list[index + 1][0]);
+        const c = a.map((x, k) => Math.round(x + (b[k] - x) * f));
+        const alpha = Math.round((list[index][1] + (list[index + 1][1] - list[index][1]) * f) * 1000) / 1000;
+        bands.push(`rgba(${c[0]}, ${c[1]}, ${c[2]}, ${alpha})`);
+    }
+    if (reversed) bands.reverse();
+    return { direction, bands };
+}
+
 /**
  * なめらかなグラデーションで、親いっぱいを塗る（向きは CSS と同じ：0 が上へ、90 が右へ）。
  * react-native-svg がなければ、細い帯で塗る
@@ -184,8 +220,10 @@ export function GradientFill(props: { colors: readonly string[]; angle: number; 
     const fill = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: props.radius, overflow: "hidden" };
     const colors = props.colors.length ? props.colors : ["#000000"];
     const svg = svgParts();
+    // 透明度のある色（rgba・#rrggbbaa）を含むか。SVG の stopColor は rgba の透明度を無視するので、stopOpacity に分けて渡す
+    const translucent = colors.some(c => (splitAlpha(c)?.[1] ?? 1) < 1 || /^rgba?\(/i.test(c.trim()));
     if (!svg?.LinearGradient || !svg.Defs || !svg.Stop || !svg.Rect) {
-        const { direction, bands } = gradientBands(colors, props.angle);
+        const { direction, bands } = translucent ? alphaBands(colors, props.angle) : gradientBands(colors, props.angle);
         return h(View, { style: { ...fill, flexDirection: direction } }, ...bands.map((color, i) => h(View, { key: i, style: { flex: 1, backgroundColor: color } })));
     }
     const id = idRef.current;
@@ -196,8 +234,15 @@ export function GradientFill(props: { colors: readonly string[]; angle: number; 
         h(svg.Svg, { width: "100%", height: "100%" },
             h(svg.Defs, null,
                 h(svg.LinearGradient, { id, x1: round(0.5 - dx), y1: round(0.5 + dy), x2: round(0.5 + dx), y2: round(0.5 - dy) },
-                    ...colors.map((color, i) => h(svg.Stop, { key: i, offset: colors.length === 1 ? 0 : round(i / (colors.length - 1)), stopColor: color })))),
+                    ...colors.map((color, i) => gradientStop(svg.Stop, color, i, colors.length)))),
             h(svg.Rect, { x: 0, y: 0, width: "100%", height: "100%", fill: `url(#${id})` })));
+}
+
+/** グラデーションの 1 つの色。透明度は stopOpacity に分ける（v0.0.43 の実機で、rgba のつやが真っ白な不透明になった） */
+function gradientStop(Stop: unknown, color: string, i: number, count: number) {
+    const split = splitAlpha(color);
+    const offset = count === 1 ? 0 : Math.round(i / (count - 1) * 1000) / 1000;
+    return h(Stop, { key: i, offset, stopColor: split ? split[0] : color, stopOpacity: split ? split[1] : 1 });
 }
 
 void h;
