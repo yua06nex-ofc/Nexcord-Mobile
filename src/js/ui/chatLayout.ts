@@ -6,7 +6,7 @@
 
 // チャットの画面の細かい配置を整える（テーマや写真に関係なく、いつも行う）。
 // - 「●● が入力中」の表示：入力欄のすぐ上にくっついて、入力欄の一部のように見えた（v0.0.44 の実機）。
-//   下に少しすき間をあけ、角を丸めて、入力欄とは別の札に見せる。
+//   見た目を少し上へずらしてすき間をあけ、角を丸めて、入力欄とは別の札に見せる。
 // 元の形は診断の「チャットの配置」の行に出る（形が違う版では何もしない）。
 
 import { log } from "../logger";
@@ -16,7 +16,7 @@ import { wrapExports } from "./wrapPart";
 
 const TYPING_PATH = "modules/chat/native/TypingIndicator.tsx";
 /** 入力欄とのすき間 */
-export const TYPING_GAP = 8;
+export const TYPING_GAP = 10;
 const TYPING_RADIUS = 14;
 
 export const chatLayoutState = {
@@ -46,7 +46,9 @@ export function spaceTyping(out: unknown): unknown {
     const React = getReact() as { cloneElement?: (...args: any[]) => unknown; };
     if (typeof React.cloneElement !== "function") return out;
     chatLayoutState.typingSpaced++;
-    return React.cloneElement(out, { style: [out.props.style, { marginBottom: TYPING_GAP, borderRadius: TYPING_RADIUS }] });
+    // 入力中の表示は、入力欄の上に位置を決めて重ねてある版があり、下の余白（marginBottom）では動かなかった（v0.0.47 の実機）。
+    // 見た目だけを上へずらす（並びの中にあっても、位置を決めてあっても効く）
+    return React.cloneElement(out, { style: [out.props.style, { transform: [{ translateY: -TYPING_GAP }], borderRadius: TYPING_RADIUS }] });
 }
 
 function describe(out: unknown) {

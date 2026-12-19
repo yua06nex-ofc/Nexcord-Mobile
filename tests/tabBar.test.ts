@@ -115,7 +115,7 @@ test("入力中の表示：箱なら下にすき間と丸い角を足し、箱�
     try {
         const box = { type: "RCTView", props: { style: { position: "absolute" } } };
         const out = spaceTyping(box) as any;
-        assert.deepEqual(out.props.style, [{ position: "absolute" }, { marginBottom: TYPING_GAP, borderRadius: 14 }]);
+        assert.deepEqual(out.props.style, [{ position: "absolute" }, { transform: [{ translateY: -TYPING_GAP }], borderRadius: 14 }]);
         function Part() { return null; }
         const part = { type: Part, props: {} };
         assert.equal(spaceTyping(part), part);

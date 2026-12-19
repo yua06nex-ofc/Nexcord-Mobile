@@ -27,7 +27,7 @@ import { noPromosState } from "./plugins/nexcordNoPromos";
 
 function chatInputReport() {
     const { wrapped, mounted, placement, rootType, path } = chatInputState;
-    const where = placement === "inside" ? `入力欄の中（${path || "-"}・下の余白 ${chatInputState.bottomPad < 0 ? "分からない" : chatInputState.bottomPad}）` : placement === "outside" ? `入力欄の上に浮かべる（いちばん外が ${rootType || "不明"}・たどれたところ ${path || "-"}）` : "まだ描かれていない";
+    const where = placement === "inside" ? `入力欄の中（${path || "-"}・下の余白 ${chatInputState.bottomPad < 0 ? "分からない" : chatInputState.bottomPad}・画面の下との隙間 ${chatInputState.measuredGap < 0 ? "測っていない" : chatInputState.measuredGap}）` : placement === "outside" ? `入力欄の上に浮かべる（いちばん外が ${rootType || "不明"}・たどれたところ ${path || "-"}）` : "まだ描かれていない";
     return wrapped.length
         ? `入力欄に合わせて出す（包んだ部品 ${wrapped.join(", ")} / いま出ている入力欄 ${mounted} / バーの場所 ${where}）`
         : "入力欄の部品が見つからないので、チャンネルを開いている間に出す";

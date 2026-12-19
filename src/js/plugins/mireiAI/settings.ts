@@ -20,7 +20,7 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
 
 /** 用途ごとに先に使うサービス（Mirei AI の設計の表のとおり） */
 export const AUTO_ORDER: Record<"chat" | "long" | "translate" | "vision", Provider[]> = {
-    // 会話・下書き：NVIDIA（qwen3.8-27b）→ Groq（qwen3-32b）→ Gemini
+    // 会話・下書き：NVIDIA（kimi-k3.1-pro）→ Groq（gpt-oss-120b）→ Gemini（Windows 版と同じモデル）
     chat: ["nvidia", "groq", "gemini", "openrouter"],
     // 長文の要約・解説：Gemini（100 万トークン）→ NVIDIA
     long: ["gemini", "nvidia", "groq", "openrouter"],
@@ -61,13 +61,13 @@ export const settings = definePluginSettings({
         default: "nvidia, gemini, groq, openrouter"
     },
     nvidiaKey: { type: "string", secret: true, label: "NVIDIA Build の API キー", description: "無料の枠は、開発やお試し向けです", default: "" },
-    nvidiaModel: { type: "string", label: "NVIDIA Build のモデル", default: "qwen/qwen3.8-27b" },
+    nvidiaModel: { type: "string", label: "NVIDIA Build のモデル", default: "moonshotai/kimi-k3.1-pro" },
     nvidiaVisionModel: { type: "string", label: "NVIDIA Build の画像を読むモデル", description: "画像を読むときに使うモデル。空なら上のモデルを使います（画像を読めないモデルだと、次のサービスに回します）", default: "" },
     geminiKey: { type: "string", secret: true, label: "Google Gemini の API キー", description: "AI Studio で作るキー。無料の枠では、送った内容が Google の製品の改善に使われることがあります", default: "" },
     geminiModel: { type: "string", label: "Google Gemini のモデル", default: "gemini-3.8-flash" },
     geminiVisionModel: { type: "string", label: "Google Gemini の画像を読むモデル", description: "空なら上のモデルを使います（Gemini はふだんのモデルで画像も読めます）", default: "" },
     groqKey: { type: "string", secret: true, label: "Groq の API キー", default: "" },
-    groqModel: { type: "string", label: "Groq のモデル", default: "qwen/qwen3-32b" },
+    groqModel: { type: "string", label: "Groq のモデル", description: "なくなったモデルのときは、使えるモデルに自動で変えます", default: "openai/gpt-oss-120b" },
     groqVisionModel: { type: "string", label: "Groq の画像を読むモデル", description: "画像を読むときに使うモデル。空なら上のモデルを使います（画像を読めないモデルだと、次のサービスに回します）", default: "" },
     openrouterKey: { type: "string", secret: true, label: "OpenRouter の API キー", default: "" },
     openrouterModel: { type: "string", label: "OpenRouter のモデル", default: "openrouter/free" },

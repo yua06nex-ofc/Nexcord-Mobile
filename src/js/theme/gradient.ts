@@ -796,8 +796,39 @@ const PHOTO_BACKGROUND_PATHS = [
     // VC の詳細（参加する前の、話している人の一覧）。地が透けて、後ろの一覧が見えて読みにくかった（v0.0.44 の実機）
     "modules/voice_panel/native/VoicePanelContainer.tsx",
     "modules/main_tabs_v2/native/panels/ThemedHeaderBackgroundGradient.tsx",
-    "modules/chat_input/native/ChatInputScrimGradient.tsx"
+    "modules/chat_input/native/ChatInputScrimGradient.tsx",
+    // 浮いている入力欄の箱。写真のとき、入力欄の下半分から下（Mirei のバーのところまで）が紫の不透明な帯になり、
+    // その下にまた写真が見えて段になっていた（v0.0.47 の実機）。箱の中のいちばん下に写真を敷く
+    "modules/chat_input/native/FloatingChatInputContainer.tsx",
+    // DM の「手を振る」のスタンプ。v0.0.45 で地の色の板を透かしたが、v0.0.47 の実機でもスタンプの後ろが紫の地のままだった。
+    // 部品の中のいちばん下に写真を敷く
+    "modules/messages/native/DMMessageStickerGreeting.tsx"
 ];
+/**
+ * 写真だけにする部品（元の絵は描かない）。入力欄の後ろのぼかしの層は、写真の上にグラデーションを重ねて
+ * 不透明な帯になっていたので、写真のときは同じ場所に画面にそろえた写真だけを描く
+ */
+const PHOTO_ONLY = /ChatInputScrimGradient/;
+/**
+ * 写真を敷くのは、箱がこの高さまでのときだけにする部品。入力欄の箱が、思ったより大きい（メッセージの一覧まで
+ * 含む）版だと、写真で一覧が隠れてしまうため
+ */
+const LIMITED = /FloatingChatInputContainer/;
+export const MAX_INPUT_PHOTO_HEIGHT = 320;
+
+/** 箱の高さを測り、低い箱のときだけ写真を描く */
+function LimitedPhoto() {
+    const React = getReact();
+    const { View } = getReactNative();
+    const [height, setHeight] = React.useState(0);
+    if (!View || !PhotoStandIn) return null;
+    const onLayout = (event: any) => {
+        const next = Math.round(event?.nativeEvent?.layout?.height ?? 0);
+        if (next !== height) setHeight(next);
+    };
+    const show = height > 0 && height <= MAX_INPUT_PHOTO_HEIGHT;
+    return h(View, { pointerEvents: "none", onLayout, style: FILL_STYLE }, show ? h(PhotoStandIn, null) : null);
+}
 const OVERRIDES_PATH = "modules/client_themes/native/ClientThemesOverrides.tsx";
 const OVERRIDE_HOOKS = ["useGradientBottom", "useGradientTop", "useGradientMidpoint"];
 const REACT_MEMO = Symbol.for("react.memo");
@@ -888,17 +919,33 @@ function flattenStyle(style: unknown): Record<string, any> {
 }
 
 /** 地を描く部品の描いたものの、いちばん下に写真を敷く（ネイティブの箱なら地の色も透かす） */
-export function underlayPhoto(rendered: unknown): unknown {
+export function underlayPhoto(rendered: unknown, limited = false): unknown {
+    if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
+    const React = getReact();
+    if (typeof React.cloneElement !== "function") return rendered;
+    const photo = limited ? h(LimitedPhoto, { key: "nexcord-photo" }) : h(PhotoStandIn, { key: "nexcord-photo" });
+    const type = rendered.type;
+    if (type === REACT_FRAGMENT) return React.cloneElement(rendered, undefined, photo, rendered.props.children);
+    const name = typeLabel(type);
+    const hostLike = typeof type === "string" || /View/.test(name);
+    // 高さを測って決める箱は、地の色は残す（写真を描かない大きな箱のときに、元のままにするため）
+    const props = hostLike && !limited ? { style: [rendered.props.style, { backgroundColor: "transparent" }] } : undefined;
+    return React.cloneElement(rendered, props, photo, rendered.props.children);
+}
+
+/** 描いたものと同じ場所・大きさに、写真だけを描く（元の中身と地の色は描かない） */
+export function photoOnly(rendered: unknown): unknown {
     if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
     const React = getReact();
     if (typeof React.cloneElement !== "function") return rendered;
     const photo = h(PhotoStandIn, { key: "nexcord-photo" });
     const type = rendered.type;
-    if (type === REACT_FRAGMENT) return React.cloneElement(rendered, undefined, photo, rendered.props.children);
-    const name = typeLabel(type);
-    const hostLike = typeof type === "string" || /View/.test(name);
-    const props = hostLike ? { style: [rendered.props.style, { backgroundColor: "transparent" }] } : undefined;
-    return React.cloneElement(rendered, props, photo, rendered.props.children);
+    const hostLike = typeof type === "string" || /View/.test(typeLabel(type));
+    const style = [rendered.props.style, { backgroundColor: "transparent", overflow: "hidden" }];
+    if (hostLike) return React.cloneElement(rendered, { style, pointerEvents: "none" }, photo);
+    // グラデーションの部品そのもの（LinearGradient など）なら、同じ形の箱に置き換える
+    const { View } = getReactNative();
+    return View ? h(View, { key: rendered.key ?? undefined, style, pointerEvents: "none" }, photo) : rendered;
 }
 
 function watchBackgroundPart(path: string) {
@@ -931,7 +978,7 @@ function underlayComponent(holder: Record<string, any>, key: string, label: stri
                 try { gradientState.photoShapes.push(`${label}: ${describeRendered(out)}`.slice(0, 220)); } catch { }
             }
             countHit(label);
-            try { return underlayPhoto(out); } catch { return out; }
+            try { return PHOTO_ONLY.test(label) ? photoOnly(out) : underlayPhoto(out, LIMITED.test(label)); } catch { return out; }
         });
         gradientState.photoParts.push(label);
         return true;

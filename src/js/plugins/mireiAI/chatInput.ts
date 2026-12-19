@@ -39,10 +39,25 @@ export function setChatBackdrop(component: (() => unknown) | undefined) {
  * バーをその余白の中へ下げる。ホームバーの線と重ならないよう、下に BOTTOM_KEEP だけ残す。
  * キーボードを開いているときは、Discord が余白をなくすので、ここも 0 になる
  */
-export const BOTTOM_KEEP = 10;
+export const BOTTOM_KEEP = 4;
 export function bannerDrop(paddingBottom: unknown) {
     const pad = typeof paddingBottom === "number" && Number.isFinite(paddingBottom) ? paddingBottom : 0;
-    return Math.max(0, Math.round(pad - BOTTOM_KEEP));
+    // キーボードを開いているときは、余白が小さい（ホームバーの分がない）ので下げない
+    return pad < MIN_HOME_PAD ? 0 : Math.max(0, Math.round(pad - BOTTOM_KEEP));
+}
+/** これより小さい余白は、ホームバーの分ではない */
+const MIN_HOME_PAD = 12;
+
+/** 測って下げるときの上限（ホームバーの分より大きくは下げない） */
+export const MAX_MEASURED_DROP = 40;
+/**
+ * 余白が分からない版で、バーの下から画面の下までの間（gap）から下げる量を決める。
+ * v0.0.47 の実機では、バーの下に写真の見える 28 ほどの隙間が残っていた。キーボードが出ているときは下げない
+ */
+export function measuredDrop(gap: number, keyboardOpen: boolean) {
+    if (keyboardOpen || !Number.isFinite(gap)) return 0;
+    const drop = Math.round(gap - BOTTOM_KEEP);
+    return drop > 0 && drop <= MAX_MEASURED_DROP ? drop : 0;
 }
 
 /** 入力欄の中に必ず置く枠。中身がなければ何も描かない（入力欄の形を変えないように、枠はいつも置く） */
@@ -51,10 +66,44 @@ function BannerSlot(props: { drop?: number; }) {
     const { View } = getReactNative();
     const [, rerender] = React.useReducer((n: number) => n + 1, 0);
     React.useEffect(() => onChatInputChange(rerender), []);
+    const measured = useMeasuredDrop(!(props.drop ?? 0));
     if (!Banner) return null;
-    const drop = props.drop ?? 0;
+    const drop = props.drop || measured.drop;
     const inner = h(getBoundary(), null, h(Banner, null));
-    return drop > 0 && View ? h(View, { style: { marginBottom: -drop } }, inner) : inner;
+    if (!View) return inner;
+    // 測るための箱はずらさない（ずらした分を測りに含めないように）。中身だけを下げる
+    return h(View, { ref: measured.ref, onLayout: measured.measure, collapsable: false }, drop > 0 ? h(View, { style: { marginBottom: -drop } }, inner) : inner);
+}
+
+/** バーの枠の位置を測り、画面の下との隙間の分だけ下げる量を返す（enabled のときだけ） */
+function useMeasuredDrop(enabled: boolean) {
+    const React = getReact();
+    const { Keyboard, Dimensions } = getReactNative() as any;
+    const ref = React.useRef(null as any);
+    const [drop, setDrop] = React.useState(0);
+    const keyboard = React.useRef(false);
+    const measure = () => {
+        const node = ref.current;
+        if (!enabled || !node || typeof node.measureInWindow !== "function") return;
+        try {
+            node.measureInWindow((_x: number, y: number, _w: number, height: number) => {
+                const win = Dimensions?.get?.("window")?.height;
+                if (typeof win !== "number" || !height) return;
+                const next = measuredDrop(win - (y + height), keyboard.current || !!Keyboard?.isVisible?.());
+                chatInputState.measuredGap = Math.round(win - (y + height));
+                setDrop((old: number) => old === next ? old : next);
+            });
+        } catch { }
+    };
+    React.useEffect(() => {
+        if (!enabled || !Keyboard?.addListener) return;
+        const subs = [
+            Keyboard.addListener("keyboardWillShow", () => { keyboard.current = true; setDrop(0); }),
+            Keyboard.addListener("keyboardDidHide", () => { keyboard.current = false; setTimeout(measure, 50); })
+        ];
+        return () => { for (const sub of subs) { try { sub?.remove?.(); } catch { } } };
+    }, [enabled]);
+    return { ref, drop: enabled ? drop : 0, measure };
 }
 
 function paddingBottomOf(style: unknown): unknown {
@@ -213,6 +262,8 @@ export const chatInputState = {
     path: "",
     /** 診断用：バーを足した箱の下の余白（-1 は分からない）。バーはこの余白の中へ下げる */
     bottomPad: -1,
+    /** 診断用：バーの下から画面の下までの隙間（測ったとき。-1 は測っていない） */
+    measuredGap: -1,
     /** いま画面に出ている入力欄の数 */
     mounted: 0,
     /** 診断用：入力欄まわりのファイル */

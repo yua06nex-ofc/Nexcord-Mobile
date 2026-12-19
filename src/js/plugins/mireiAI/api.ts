@@ -19,6 +19,58 @@ const ENDPOINTS: Record<Provider, string> = {
     openrouter: "https://openrouter.ai/api/v1/chat/completions"
 };
 
+/** 使えるモデルの一覧（OpenAI と同じ形の GET /models） */
+const MODEL_LISTS: Record<Provider, string> = {
+    nvidia: "https://integrate.api.nvidia.com/v1/models",
+    gemini: "https://generativelanguage.googleapis.com/v1beta/openai/models",
+    groq: "https://api.groq.com/openai/v1/models",
+    openrouter: "https://openrouter.ai/api/v1/models"
+};
+
+/**
+ * モデルがなくなっていたとき（404）に、代わりに選ぶモデル。先にあるものほど優先する。
+ * v0.0.47 の実機では、Groq の qwen/qwen3-32b がなくなり、NVIDIA も 404 になっていた
+ */
+export const FALLBACK_MODELS: Record<Provider, string[]> = {
+    nvidia: ["moonshotai/kimi-k3.1-pro", "qwen/qwen3.8-27b", "deepseek-ai/deepseek-v3.2", "deepseek-ai/deepseek-v3.1", "meta/llama-3.3-70b-instruct"],
+    gemini: ["gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"],
+    groq: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"],
+    openrouter: ["openrouter/free"]
+};
+/** 会話に使えないモデル（音声・埋め込み・見張り役など） */
+const NOT_CHAT = /whisper|embed|guard|tts|audio|speech|rerank|moderation|safety|orpheus|playai|retriever|parse|ocr|clip|reward|image-gen|flux|sdxl|stable-diffusion/i;
+
+/** 一覧から、代わりに使うモデルを選ぶ（今のモデルは選ばない）。なければ undefined */
+export function pickFallbackModel(provider: Provider, ids: string[], current: string): string | undefined {
+    const names = ids.map(id => id.replace(/^models\//, ""));
+    const have = new Set(names);
+    const preferred = FALLBACK_MODELS[provider].find(id => id !== current && have.has(id));
+    if (preferred) return preferred;
+    return names.find(id => id !== current && !NOT_CHAT.test(id));
+}
+
+/** モデルの一覧を取る。取れなければ空 */
+async function listModels(provider: Provider, apiKey: string): Promise<string[]> {
+    const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), 20_000) : undefined;
+    try {
+        const res = await fetch(MODEL_LISTS[provider], { signal: controller?.signal, headers: { "Authorization": `Bearer ${apiKey}` } });
+        if (!res.ok) return [];
+        const body = await res.text();
+        if (body.length > MAX_RESPONSE_CHARS) return [];
+        const data = JSON.parse(body)?.data;
+        return Array.isArray(data) ? data.map((m: any) => m?.id).filter((id: unknown): id is string => typeof id === "string").slice(0, 2000) : [];
+    } catch {
+        return [];
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+const MODEL_KEYS: Record<Provider, "nvidiaModel" | "geminiModel" | "groqModel" | "openrouterModel"> = {
+    nvidia: "nvidiaModel", gemini: "geminiModel", groq: "groqModel", openrouter: "openrouterModel"
+};
+
 const MAX_MESSAGE_CHARS = 1500;
 const MAX_TRANSCRIPT_CHARS = 60_000;
 const MAX_RESPONSE_CHARS = 2 * 1024 * 1024;
@@ -233,11 +285,18 @@ async function complete(provider: Provider, apiKey: string, model: string, messa
     }
 }
 
-function describeFailure(provider: Provider, status: number, error: string) {
+/** 失敗を日本語の短い 1 行にする（サービスの英語の長い説明は出さない） */
+export function describeFailure(provider: Provider, status: number, error: string, model = "") {
     const label = PROVIDER_LABELS[provider];
-    if (status === 401 || status === 403) return `${label}：API キーが使えません`;
-    if (status === 429) return `${label}：使える量の上限に達しました`;
-    return `${label}：${status ? `${status} ${error}` : error}`;
+    if (status === 401 || status === 403) return `${label}：API キーが使えません（キーを確かめてください）`;
+    if (status === 402 || /prepayment|credits? (are|is) depleted|billing|insufficient.{0,12}(credit|balance|fund)/i.test(error)) {
+        return `${label}：残高（クレジット）がなくなりました。サービスのサイトで残高を足すか、別のサービスのキーを使ってください`;
+    }
+    if (status === 429) return `${label}：使える量の上限に達しました（しばらく待つか、別のサービスを使ってください）`;
+    if (status === 404) return `${label}：モデル${model ? `「${model}」` : ""}が見つかりません（設定でモデルを変えてください）`;
+    if (status >= 500) return `${label}：サービスが混み合っているか、止まっています（${status}）`;
+    if (!status) return `${label}：${error}`;
+    return `${label}：うまくいきませんでした（${status}）${error ? ` ${error.slice(0, 80)}` : ""}`;
 }
 
 /** 送るメッセージ。画像があるときは、文字と画像を並べる（OpenAI と同じ形） */
@@ -268,9 +327,21 @@ export async function runMirei(task: MireiTask, channelId?: string): Promise<Mir
     for (const provider of providerOrderFor(useOf(task), s.routing, s.providerOrder)) {
         const key = keys[provider].trim();
         if (!key) continue;
-        const result = await complete(provider, key, models[provider].trim(), messages, temperatureOf(task));
+        const model = models[provider].trim();
+        let result = await complete(provider, key, model, messages, temperatureOf(task));
+        // モデルがなくなっていたら、使えるモデルの一覧から代わりを選んでやり直し、次からもそれを使う（画像のモデルは変えない）
+        if (!result.success && result.status === 404 && !vision) {
+            const next = pickFallbackModel(provider, await listModels(provider, key), model);
+            if (next) {
+                result = await complete(provider, key, next, messages, temperatureOf(task));
+                if (result.success) {
+                    try { (s as Record<string, unknown>)[MODEL_KEYS[provider]] = next; } catch { }
+                    return { text: result.text, provider: `${PROVIDER_LABELS[provider]}（モデルを ${next} に変えました）` };
+                }
+            }
+        }
         if (result.success) return { text: result.text, provider: PROVIDER_LABELS[provider] };
-        failures.push(describeFailure(provider, result.status, result.error));
+        failures.push(describeFailure(provider, result.status, result.error, model));
     }
     if (vision && failures.length) failures.push("画像を読めないモデルかもしれません。Mirei AI の設定の「画像を読むモデル」を変えるか、Google Gemini のキーを入れてください");
     throw new Error(failures.length ? failures.join("\n") : "API キーがまだありません。下の「設定」で、どれか 1 つの AI サービスのキーを入れてください");

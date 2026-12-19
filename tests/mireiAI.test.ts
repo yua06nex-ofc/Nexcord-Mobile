@@ -69,3 +69,29 @@ test("雲のボタンは、右へはらうとしまい、押すとバーを開�
     assert.equal(dragPosition(false, 500), TUCK_SHIFT + 8);
     assert.equal(dragPosition(true, -500), -12);
 });
+
+test("なくなったモデルの代わりを、使えるモデルの一覧から選ぶ", async () => {
+    const { pickFallbackModel } = await import("../src/js/plugins/mireiAI/api");
+    const groq = ["whisper-large-v3", "llama-3.1-8b-instant", "openai/gpt-oss-120b"];
+    assert.equal(pickFallbackModel("groq", groq, "qwen/qwen3-32b"), "openai/gpt-oss-120b");
+    assert.equal(pickFallbackModel("groq", ["whisper-large-v3", "some/chat-model"], "qwen/qwen3-32b"), "some/chat-model");
+    assert.equal(pickFallbackModel("gemini", ["models/gemini-flash-latest"], "gemini-3.8-flash"), "gemini-flash-latest");
+    assert.equal(pickFallbackModel("nvidia", ["nvidia/nv-embed-v1"], "x"), undefined);
+});
+
+test("サービスの失敗を日本語の短い文にする", async () => {
+    const { describeFailure } = await import("../src/js/plugins/mireiAI/api");
+    assert.match(describeFailure("gemini", 402, "Your prepayment credits are depleted."), /残高/);
+    assert.match(describeFailure("groq", 404, "The model does not exist", "qwen/qwen3-32b"), /qwen\/qwen3-32b」が見つかりません/);
+    assert.match(describeFailure("nvidia", 429, ""), /上限/);
+    assert.doesNotMatch(describeFailure("gemini", 402, "Your prepayment credits are depleted. Please go to AI Studio"), /Please/);
+});
+
+test("バーの下の隙間を測って下げる（キーボードが出ているときは下げない）", async () => {
+    const { measuredDrop, BOTTOM_KEEP, MAX_MEASURED_DROP } = await import("../src/js/plugins/mireiAI/chatInput");
+    assert.equal(measuredDrop(28, false), 28 - BOTTOM_KEEP);
+    assert.equal(measuredDrop(28, true), 0);
+    assert.equal(measuredDrop(320, false), 0);
+    assert.equal(measuredDrop(MAX_MEASURED_DROP + BOTTOM_KEEP, false), MAX_MEASURED_DROP);
+    assert.equal(measuredDrop(2, false), 0);
+});
