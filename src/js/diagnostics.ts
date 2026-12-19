@@ -13,7 +13,7 @@ import { entryState } from "./ui/settingsEntry";
 import { themeReport, themeState } from "./theme";
 import { messageEventsState } from "./api/messageEvents";
 import { crowdedPatches, patchDepthState } from "./api/patcher";
-import { condenseStack, crumbLines, nexcordLogLines, pressStackLines, savedTraceLines, sendStackLines, sendTargetsReport, sendTraceLines, sendTraceState } from "./api/sendTrace";
+import { condenseStack, crumbLines, nexcordLogLines, overflowLine, pressStackLines, reentryLine, savedTraceLines, sendStackLines, sendTargetsReport, sendTraceLines, sendTraceState } from "./api/sendTrace";
 import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
@@ -81,7 +81,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("設定の入口", `定義 ${entryState.config} / 一覧 ${entryState.overview} / 開発者設定 ${entryState.dev}`);
     add("テーマ", `変換 ${themeState.resolver} / 置き換え ${themeState.replaced} 回`);
     add("送信前の処理", messageEventsState.status);
-    add("送信の記録", `${sendTraceState.status}（sendMessage ${sendTraceState.sends} 回・エラー ${sendTraceState.errors} 回）`);
+    add("送信の記録", `${sendTraceState.status}（送信を押した ${sendTraceState.presses} 回・sendMessage ${sendTraceState.sends} 回・エラー ${sendTraceState.errors} 回）`);
     for (const line of safe(() => sendTraceLines(), [] as string[])) lines.push(line);
     add("送信の部品", safe(() => sendTargetsReport(), "調べられない"));
     const saved = safe(() => savedTraceLines(), [] as string[]);
@@ -94,9 +94,13 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
         add("エラーの呼び出し順", `${stackLines.filter(l => !l.startsWith("    ")).length} 件`);
         for (const line of stackLines) lines.push(line);
     }
+    const overflow = safe(() => overflowLine(), "");
+    if (overflow) add("呼び出しが深すぎるエラー", overflow);
+    const reentry = safe(() => reentryLine(), "");
+    if (reentry) add("輪を断った関数", reentry);
     const crumbs = safe(() => crumbLines(), [] as string[]);
     if (crumbs.length) {
-        add("エラーの瞬間に動いていた処理", "");
+        add("エラーや固まりの瞬間に動いていた処理", "");
         for (const line of crumbs) lines.push(line);
     }
     const press = safe(() => pressStackLines(), [] as string[]);

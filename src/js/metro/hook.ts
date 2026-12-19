@@ -71,8 +71,20 @@ function noteDepth() {
         }).join(" › ");
     }
     if (depth >= 80 && !initDepthStats.stack) {
-        try { initDepthStats.stack = String(new Error("深い初期化").stack ?? "").slice(0, 60000); } catch { }
+        try {
+            initDepthStats.stack = String(new Error("深い初期化").stack ?? "").slice(0, 60000);
+            for (const listener of deepInitListeners) {
+                try { listener(`モジュールの初期化の入れ子が 80 段を超えた（内側 ${initDepthStats.chain}）`, initDepthStats.stack); } catch { }
+            }
+        } catch { }
     }
+}
+
+/** モジュールの初期化の入れ子が 80 段を超えたときに知らせる先（1 回だけ。送信の記録が設定に書くのに使う） */
+const deepInitListeners = new Set<(title: string, stack: string) => void>();
+export function onDeepInit(listener: (title: string, stack: string) => void) {
+    deepInitListeners.add(listener);
+    return () => { deepInitListeners.delete(listener); };
 }
 
 function hookImportTracker(exports: any) {

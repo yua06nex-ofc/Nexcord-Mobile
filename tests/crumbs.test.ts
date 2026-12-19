@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { instead, onPatchError } from "../src/js/api/patcher";
-import { crumb, crumbState, formatCrumbs, freezeCrumbs, recentCrumbs, resetCrumbsForTesting } from "../src/js/lib/crumbs";
+import { crumb, crumbState, formatCrumbs, freezeCrumbs, holdCrumbs, recentCrumbs, resetCrumbsForTesting, watchCrumbs } from "../src/js/lib/crumbs";
 
 test("古い順に並べ、400 件を超えたら古いものから消える", () => {
     resetCrumbsForTesting();
@@ -43,7 +43,7 @@ test("包みがエラーを受け止めたら、その瞬間の並びを取っ�
     const heard: string[] = [];
     const off = onPatchError(title => heard.push(title));
     const target = { send() { return "ok"; } };
-    const unpatch = instead(target, "send", () => { throw new RangeError("Maximum call stack size exceeded (native stack depth)"); });
+    const unpatch = instead(target, "send", () => { throw new TypeError("こわれた"); });
     const errorLog = console.error;
     console.error = () => { };
     try {
@@ -51,11 +51,39 @@ test("包みがエラーを受け止めたら、その瞬間の並びを取っ�
     } finally {
         console.error = errorLog;
     }
-    assert.match(heard[0], /^instead パッチ（send）で RangeError: Maximum call stack size exceeded/);
+    assert.match(heard[0], /^instead パッチ（send）で TypeError: こわれた/);
     assert.equal(crumbState.atError.at(-1)?.name, "send");
-    // 2 回目以降は上書きしない
+    // 2 回目以降は足すだけ（最初のものは上書きしない。3 回まで）
     freezeCrumbs("あとのエラー");
+    freezeCrumbs("3 つめ");
+    freezeCrumbs("4 つめ");
     assert.match(crumbState.errorTitle, /^instead パッチ（send）/);
+    assert.deepEqual(crumbState.frozen.map(f => f.title.slice(0, 6)), ["instea", "あとのエラー", "3 つめ"]);
     unpatch();
     off();
+});
+
+test("止めている間は書き足さず、写したら戻す", () => {
+    resetCrumbsForTesting();
+    crumb("a", 1);
+    holdCrumbs();
+    crumb("b", 2);
+    assert.equal(crumbState.held, true);
+    assert.deepEqual(recentCrumbs().map(c => c.name), ["a"]);
+    freezeCrumbs("あふれた");
+    assert.equal(crumbState.held, false);
+    crumb("c", 1);
+    assert.deepEqual(recentCrumbs().map(c => c.name), ["a", "c"]);
+    assert.deepEqual(crumbState.frozen[0].list.map(c => c.name), ["a"]);
+});
+
+test("見張っている間は、決まった数ごとに知らせる", () => {
+    resetCrumbsForTesting();
+    let heard = 0;
+    watchCrumbs(100, () => { heard++; });
+    for (let i = 0; i < 350; i++) crumb("x", 1);
+    assert.equal(heard, 3);
+    watchCrumbs(0);
+    for (let i = 0; i < 350; i++) crumb("x", 1);
+    assert.equal(heard, 3);
 });

@@ -12,7 +12,7 @@
 
 import { onModuleInitialized, requireModule, tracked } from "./hook";
 
-export { hookState, initDepthStats, installMetroHook, onModuleInitialized, pathStats, requireModule, tracked } from "./hook";
+export { hookState, initDepthStats, installMetroHook, onDeepInit, onModuleInitialized, pathStats, requireModule, tracked } from "./hook";
 
 export interface ModuleRecord {
     publicModule?: { exports?: unknown; };

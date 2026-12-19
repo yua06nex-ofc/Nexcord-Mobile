@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { condenseFrames, condenseStack, pressStackLines, resetSendTraceForTesting, savedTraceLines, sendTraceLines, sendTraceState, traceDispatch, traceSend, traceSendMessage } from "../src/js/api/sendTrace";
+import { getSettings, saveSettingsQuietly } from "../src/js/api/settings";
+import { beatForTesting, condenseFrames, condenseStack, PREVIOUS_TRACE_KEY, pressFrames, pressStackLines, resetSendTraceForTesting, SAVED_TRACE_KEY, savedTraceLines, sendTraceLines, sendTraceState, traceDispatch, traceSend, traceSendMessage } from "../src/js/api/sendTrace";
 
 const strip = (lines: string[]) => lines.map(l => l.replace(/^ {2}\d\d:\d\d:\d\d\.\d{3} /, ""));
 
@@ -90,6 +91,53 @@ test("送信を押したとき（下書きを空にした・返信の予定を�
     traceDispatch({ type: "DELETE_PENDING_REPLY", channelId: "1" });
     const lines = pressStackLines();
     const titles = lines.filter(l => !l.startsWith("    "));
-    assert.deepEqual(titles, ["  DRAFT_SAVE（下書きを空にした）のときの呼び出し順", "  DELETE_PENDING_REPLY のときの呼び出し順"]);
+    assert.deepEqual(titles, ["  DRAFT_SAVE（下書きを空にした・文があった）のときの呼び出し順", "  DELETE_PENDING_REPLY のときの呼び出し順"]);
     assert.ok(lines.some(l => l.includes("traceDispatch")), lines.join("\n"));
+    assert.equal(sendTraceState.presses, 2);
+    resetSendTraceForTesting();
+});
+
+test("起動したときの空の下書き（前に文がなかった）は、送信を押したことにしない", () => {
+    resetSendTraceForTesting();
+    traceDispatch({ type: "DRAFT_SAVE", channelId: "9", draft: "" });
+    assert.equal(sendTraceState.presses, 0);
+    assert.equal(pressStackLines()[0], "  DRAFT_SAVE（下書きを空にした）のときの呼び出し順");
+});
+
+test("Nexcord 自身の段を省いて、Discord の段を多めに残す", () => {
+    const stack = ["Error: x", "    at Ak (address at nexcord.js:103:426)", "    at eO (address at nexcord.js:104:4797)",
+        ...Array.from({ length: 30 }, (_, i) => `    at f${i} (address at main.jsbundle:1:${i + 10})`)].join("\n");
+    const frames = pressFrames(stack);
+    assert.equal(frames[0], "（Nexcord の段 2 個を省略）");
+    assert.equal(frames[1], "f0 @main.jsbundle:10");
+    assert.equal(frames.at(-1), "…ほか 4 段");
+});
+
+test("送信を押したら、その時点の記録を書き、前の起動の記録は別の場所へ移す", () => {
+    resetSendTraceForTesting();
+    saveSettingsQuietly(s => { s[SAVED_TRACE_KEY] = { launchedAt: 1, at: Date.now() - 60000, reason: "前の起動で固まった", lines: ["前の行"] }; delete s[PREVIOUS_TRACE_KEY]; });
+    traceDispatch({ type: "DRAFT_SAVE", channelId: "2", draft: "文" });
+    traceDispatch({ type: "DELETE_PENDING_REPLY", channelId: "2" });
+    assert.equal((getSettings()[PREVIOUS_TRACE_KEY] as { reason: string; }).reason, "前の起動で固まった");
+    const saved = savedTraceLines();
+    assert.match(saved[0], /^ {2}前の起動の \d\d:\d\d:\d\d\.\d{3}：前の起動で固まった$/);
+    assert.equal(saved[1], "  前の行");
+    const latest = saved.findIndex(l => /^ {2}この起動の .*：送信を押した（DELETE_PENDING_REPLY）$/.test(l));
+    assert.ok(latest > 0, saved.join("\n"));
+    assert.ok(saved.some(l => l.includes("書いた瞬間の直前の処理")), saved.join("\n"));
+    assert.ok(saved.some(l => l.includes("DELETE_PENDING_REPLY のときの呼び出し順")));
+    resetSendTraceForTesting();
+});
+
+test("押したあと JS が止まっていたら、戻ったときに大事な記録として書き、ふつうの記録では上書きしない", () => {
+    resetSendTraceForTesting();
+    traceDispatch({ type: "DELETE_PENDING_REPLY", channelId: "3" });
+    beatForTesting(2500);
+    const reason = (getSettings()[SAVED_TRACE_KEY] as { reason: string; }).reason;
+    assert.match(reason, /^JS が 2\.\d 秒止まっていた（その間に包んだ関数を \d+ 回）$/);
+    assert.ok(sendTraceLines().some(l => l.includes("JS が 2.")));
+    // そのあと送信を押しても、大事な記録は残る
+    traceDispatch({ type: "DELETE_PENDING_REPLY", channelId: "3" });
+    assert.equal((getSettings()[SAVED_TRACE_KEY] as { reason: string; }).reason, reason);
+    resetSendTraceForTesting();
 });
