@@ -118,3 +118,22 @@ export function applyReceived(received: Received, target: ApplyTarget): MireiKey
     }
     return changed;
 }
+
+export const LOGIN_FORMAT = "nexcord-phone-login";
+/** PC が作ってから受け取るまでに許す時間（PC は 3 分で取り下げる。時計のずれの分だけ長めにする） */
+export const LOGIN_MAX_AGE_MS = 10 * 60_000;
+const TOKEN_SHAPE = /^[\w-]{10,}\.[\w-]{4,}\.[\w-]{10,}$/;
+
+/** PC から受け取ったログインを確かめる。形が違う・古すぎるものは null */
+export function parseLoginPayload(plain: string, now: number): string | null {
+    let data: any;
+    try {
+        data = JSON.parse(plain);
+    } catch {
+        return null;
+    }
+    if (!data || data.format !== LOGIN_FORMAT || data.version !== 1) return null;
+    if (typeof data.token !== "string" || !TOKEN_SHAPE.test(data.token)) return null;
+    if (typeof data.createdAt !== "number" || Math.abs(now - data.createdAt) > LOGIN_MAX_AGE_MS) return null;
+    return data.token;
+}

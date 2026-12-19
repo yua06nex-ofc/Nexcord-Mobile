@@ -49,6 +49,11 @@ export function syncUrl(host: string, keyId: string, rev = false) {
     return `http://${host}:${PORT}/nexcord/phone-sync/v1/${keyId}${rev ? "/rev" : ""}`;
 }
 
+/** PC が iPhone 用に作ったログイン（3 分間・1 回だけ受け取れる） */
+export function loginUrl(host: string, keyId: string) {
+    return `http://${host}:${PORT}/nexcord/phone-sync/v1/${keyId}/login`;
+}
+
 /** 時間を区切った fetch。届かなければ null */
 export async function getText(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<{ status: number; body: string; } | null> {
     const Controller = (globalThis as { AbortController?: typeof AbortController; }).AbortController;

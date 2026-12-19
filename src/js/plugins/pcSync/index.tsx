@@ -14,12 +14,14 @@ import { definePluginSettings } from "../../api/options";
 import { definePlugin } from "../../api/plugins";
 import { log } from "../../logger";
 import { byProps, waitFor } from "../../metro";
+import { addOverlayLayer } from "../../ui/overlay";
 import { COLORS } from "../../ui/panelColors";
 import { getReact, getReactNative, h } from "../../ui/react";
 import { showToast } from "../../ui/toast";
 import { settings as mireiSettings } from "../mireiAI/settings";
 import { decrypt } from "../nexcordProfiles/crypto";
 import { type ApplyTarget, applyReceived, formatCode, keyIdFor, type MireiKey, normalizeCode, parsePayload, revFor } from "./keys";
+import { type LoginStore, PcLoginLayer, setLoginStore } from "./login";
 import { candidates, findPc, getText, ownAddress, syncUrl } from "./net";
 
 const NAME = "NexcordPcSync";
@@ -198,6 +200,7 @@ let appStateSub: { remove?(): void; } | null = null;
 let lastCheck = 0;
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let active = false;
+let removeLoginLayer: (() => void) | null = null;
 
 function onAppState(next: string) {
     if (next !== "active" || !active) return;
@@ -222,12 +225,15 @@ export function pcSyncReport() {
 
 export default definePlugin({
     name: NAME,
-    description: "Windows 版 Nexcord から、Mirei AI の設定（API キーなど）を同じ Wi-Fi で自動で受け取ります。最初に一度だけ、Windows 版に出る合言葉を入れます",
+    description: "Windows 版 Nexcord から、Mirei AI の設定（API キーなど）を同じ Wi-Fi で自動で受け取ります。パスキーや二段階認証が通らないときは、ログイン画面の「PC でログイン」から PC 経由でログインできます。最初に一度だけ、Windows 版に出る合言葉を入れます",
     note: "Windows 版 Nexcord の「iPhone と同期」のプラグインを有効にすると、合言葉が出ます。外のサーバーは使わず、合言葉で暗号化したものだけが Wi-Fi を通ります。初めてのとき、iPhone に「ローカルネットワーク」の許可の確認が出たら、許可してください",
     enabledByDefault: true,
     settings,
     start() {
         active = true;
+        // パスキーや二段階認証が通らないとき、PC からログインを受け取る入口（ログインしていないときだけ出る）
+        setLoginStore(settings.store as unknown as LoginStore);
+        removeLoginLayer = addOverlayLayer("PcLogin", PcLoginLayer);
         setStatus(normalizeCode(settings.store.code) ? "待っている" : "合言葉が入っていない");
         waitFor(byProps("addEventListener", "currentState"), watchAppState);
         // 起動の直後は Discord の読み込みで忙しいので、少し待ってから聞く
@@ -238,6 +244,9 @@ export default definePlugin({
     },
     stop() {
         active = false;
+        removeLoginLayer?.();
+        removeLoginLayer = null;
+        setLoginStore(null);
         clearTimeout(startTimer);
         try { appStateSub?.remove?.(); } catch { }
         appStateSub = null;

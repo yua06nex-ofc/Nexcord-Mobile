@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 
-import { applyReceived, type ApplyTarget, formatCode, keyIdFor, normalizeCode, parsePayload, revFor } from "../src/js/plugins/pcSync/keys";
-import { candidates, isPrivateV4, syncUrl } from "../src/js/plugins/pcSync/net";
+import { applyReceived, type ApplyTarget, formatCode, keyIdFor, normalizeCode, parseLoginPayload, parsePayload, revFor } from "../src/js/plugins/pcSync/keys";
+import { candidates, isPrivateV4, loginUrl, syncUrl } from "../src/js/plugins/pcSync/net";
 
 const CODE = "ABCDEFGHJKMNPQRS";
 
@@ -69,4 +69,22 @@ test("PC を探す：同じ Wi-Fi の中のアドレスだけ、前の PC を先
     assert.ok(!list.includes("192.168.1.10"));
     assert.deepEqual(candidates(null, "8.8.8.8"), [], "外のアドレスには行かない");
     assert.equal(syncUrl("192.168.1.40", "ab".repeat(16), true), `http://192.168.1.40:47811/nexcord/phone-sync/v1/${"ab".repeat(16)}/rev`);
+});
+
+test("PC でログイン：正しい形なら token を返し、形・版・古さが違えば受け取らない", () => {
+    // 本物のトークンに見えないよう、形だけ同じダミーを組み立てる
+    const token = ["a".repeat(24), "b".repeat(6), "c".repeat(38)].join(".");
+    const now = 1_800_000_000_000;
+    const make = (extra: Record<string, unknown> = {}) => JSON.stringify({ format: "nexcord-phone-login", version: 1, token, createdAt: now - 30_000, ...extra });
+    assert.equal(parseLoginPayload(make(), now), token);
+    assert.equal(parseLoginPayload("not json", now), null);
+    assert.equal(parseLoginPayload(make({ format: "nexcord-phone-sync" }), now), null);
+    assert.equal(parseLoginPayload(make({ version: 2 }), now), null);
+    assert.equal(parseLoginPayload(make({ token: "abc" }), now), null);
+    assert.equal(parseLoginPayload(make({ createdAt: now - 11 * 60_000 }), now), null);
+    assert.equal(parseLoginPayload(make({ createdAt: "x" }), now), null);
+});
+
+test("PC でログイン：受け取り先", () => {
+    assert.equal(loginUrl("192.168.1.20", "0".repeat(32)), `http://192.168.1.20:47811/nexcord/phone-sync/v1/${"0".repeat(32)}/login`);
 });
