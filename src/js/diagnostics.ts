@@ -17,6 +17,7 @@ import { condenseStack, crumbLines, nexcordLogLines, overflowLine, pressStackLin
 import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
+import { chatLayoutReport } from "./ui/chatLayout";
 import { notifyState } from "./plugins/nexcordNotifyRules";
 import { liteState } from "./plugins/nexcordLite";
 import { navigatorReport } from "./plugins/nexcordNavigator";
@@ -25,7 +26,7 @@ import { noPromosState } from "./plugins/nexcordNoPromos";
 
 function chatInputReport() {
     const { wrapped, mounted, placement, rootType, path } = chatInputState;
-    const where = placement === "inside" ? `入力欄の中（${path || "-"}）` : placement === "outside" ? `入力欄の上に浮かべる（いちばん外が ${rootType || "不明"}・たどれたところ ${path || "-"}）` : "まだ描かれていない";
+    const where = placement === "inside" ? `入力欄の中（${path || "-"}・下の余白 ${chatInputState.bottomPad < 0 ? "分からない" : chatInputState.bottomPad}）` : placement === "outside" ? `入力欄の上に浮かべる（いちばん外が ${rootType || "不明"}・たどれたところ ${path || "-"}）` : "まだ描かれていない";
     return wrapped.length
         ? `入力欄に合わせて出す（包んだ部品 ${wrapped.join(", ")} / いま出ている入力欄 ${mounted} / バーの場所 ${where}）`
         : "入力欄の部品が見つからないので、チャンネルを開いている間に出す";
@@ -146,6 +147,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     add("長押しメニュー", `${actionSheetState.status}（${actionSheetState.method || "-"}）`);
     add("メッセージの行", `${messageRowsState.status}（${messageRowsState.via || "-"}、行 ${messageRowsState.rows}・変更 ${messageRowsState.changed}・拒否 ${messageRowsState.rejected}）`);
     if (isRunning("MireiAI")) add("Mirei のボタン", chatInputReport());
+    add("チャットの配置", chatLayoutReport());
     if (isRunning("NexcordNotifyRules")) add("通知ルール", `${notifyState.status}（知らせた数 ${notifyState.shown}）`);
     if (isRunning("NexcordNoPromos")) add("宣伝消し", `${noPromosState.status}（一覧 ${noPromosState.names}・手を入れた ${noPromosState.patched.join(", ") || "なし"}・隠した ${noPromosState.hidden.join(", ") || "なし"}）`);
     if (isRunning("NexcordLite")) add("軽量モード", `${liteState.status}（電池 ${liteState.power}・書き換えの上限 ${liteState.frameCap}・返した回数 ${liteState.trims}・${liteState.last}・戻した設定 ${liteState.restored}）`);

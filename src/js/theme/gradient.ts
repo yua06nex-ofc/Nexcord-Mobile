@@ -87,6 +87,9 @@ export const gradientState = {
     behindShapes: [] as string[],
     /** 写真のとき：地の色を透明にしたネイティブの部品（チャットの一覧・入力欄）。部品ごとに、元の色と回数 */
     nativeGround: {} as Record<string, { found: boolean; before: string; count: number; }>,
+    /** 写真のとき：グラデーションの地の色の板を透かした回数と、包んだ要素づくりの関数 */
+    plates: 0,
+    plateHooks: [] as string[],
     /** iOS のぼかしの部品の形 */
     blurParts: [] as string[]
 };
@@ -488,6 +491,7 @@ export function gradientReport() {
         if (gradientState.photoShapes.length) lines.push(`  写真：地を描く部品の形 ${gradientState.photoShapes.join(" / ")}`);
         lines.push(`  写真：メッセージの一覧の後ろ ${gradientState.behindParts.join(", ") || "まだ見つからない"} / 元の形 ${gradientState.behindShapes.join(" / ") || "まだ描いていない"}`);
         lines.push(`  写真：ネイティブの部品の地 ${nativeGroundReport()}`);
+        lines.push(`  写真：地の色の板 ${gradientState.plateHooks.join(", ") || "包めていない"} / 透かした ${gradientState.plates} 回（地の色 ${[...groundSet() ?? []].join(", ") || "まだ分からない"}）`);
         if (gradientState.overrideSamples.length) lines.push(`  写真：透明にした帯の色 ${gradientState.overrideSamples.join(" / ")}`);
     }
     if (gradientState.blurParts.length) lines.push(`  ぼかしの部品: ${gradientState.blurParts.join(" / ")}`);
@@ -714,6 +718,7 @@ export function rewriteGradientInfo(gradient: unknown): Record<string, any> | un
     const colors = gradient.colors as Record<string, unknown>;
     if (!Object.keys(colors).some(k => k.startsWith("gradient."))) return undefined;
     if ((colors as any)[PATCHED]) return gradient;
+    noteOriginalGrounds(colors);
     const next: Record<string, unknown> = { ...colors };
     for (const key of Object.keys(ours)) if (key in next) next[key] = ours[key];
 
@@ -785,6 +790,11 @@ const FILL_STYLE = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 
 /** 地を描く部品（中のいちばん下に写真を敷く） */
 const PHOTO_BACKGROUND_PATHS = [
     "modules/main_tabs_v2/native/panels/MainTabsBackgroundChat.tsx",
+    // チャットの画面の枠（見出し・一覧・入力欄をまとめた、横から滑って入る箱）。ここに写真がないと、
+    // 見出しのところで下の一覧が透けて、見出しの文字が重なった（v0.0.44 の実機）
+    "modules/main_tabs_v2/native/panels/ChannelScreenFrameContainer.tsx",
+    // VC の詳細（参加する前の、話している人の一覧）。地が透けて、後ろの一覧が見えて読みにくかった（v0.0.44 の実機）
+    "modules/voice_panel/native/VoicePanelContainer.tsx",
     "modules/main_tabs_v2/native/panels/ThemedHeaderBackgroundGradient.tsx",
     "modules/chat_input/native/ChatInputScrimGradient.tsx"
 ];
@@ -1071,6 +1081,103 @@ function watchNativeGround(path: string, label: string) {
     });
 }
 
+// ---- 写真のとき、グラデーションの地の色で塗った板を透かす ----
+// Discord は、グラデーションの端の色（gradient.end など）を、色の名前を通さずに style の地の色として直接塗ることがある
+// （入力欄のまわりの帯、DM の「手を振る」の地など。v0.0.44 の実機で、どちらも #271c33 の不透明な板だった）。
+// React の要素を作る関数（jsx・createElement）で、地の色がその色そのものの style だけを、ほとんど透明にする。
+// 色を比べるだけなので、写真でないときや style のない要素では何もしない。
+
+/** 板に残す濃さ（元の色の濃さに掛ける） */
+const PLATE_ALPHA = 0.12;
+/** Discord が持っていた（書き換える前の）グラデーションの地の色 */
+const originalGrounds = new Set<string>();
+let groundCache: { from: unknown; size: number; set: Set<string>; } | undefined;
+
+function noteOriginalGrounds(colors: Record<string, unknown>) {
+    for (const key of GROUND_KEYS) {
+        const value = colors[key];
+        if (typeof value === "string" && /^#[0-9a-f]{6}/i.test(value)) originalGrounds.add(value.slice(0, 7).toLowerCase());
+    }
+}
+
+/** 透かす地の色（Nexcord が渡した色と、Discord が持っていた色。#rrggbb の小文字） */
+function groundSet(): Set<string> | undefined {
+    const ours = ourContextColors();
+    if (!ours && !originalGrounds.size) return undefined;
+    if (groundCache && groundCache.from === ours && groundCache.size === originalGrounds.size) return groundCache.set;
+    const set = new Set(originalGrounds);
+    for (const key of GROUND_KEYS) {
+        const value = ours?.[key];
+        if (typeof value === "string" && /^#[0-9a-f]{6}/i.test(value)) set.add(value.slice(0, 7).toLowerCase());
+    }
+    groundCache = { from: ours, size: originalGrounds.size, set };
+    return set;
+}
+
+/** style の中の、いちばん後ろ（効くほう）の地の色 */
+function lastBackground(style: unknown, depth = 0): unknown {
+    if (depth > 4 || style == null || typeof style !== "object") return undefined;
+    if (Array.isArray(style)) {
+        for (let i = style.length - 1; i >= 0; i--) {
+            const found = lastBackground(style[i], depth + 1);
+            if (found !== undefined) return found;
+        }
+        return undefined;
+    }
+    return "backgroundColor" in style ? (style as Record<string, unknown>).backgroundColor : undefined;
+}
+
+/**
+ * style の地の色が、グラデーションの地の色そのもの（不透明）なら、ほとんど透明にした style を返す。違えば undefined
+ */
+export function clearGroundPlate(style: unknown, grounds: ReadonlySet<string>): unknown[] | undefined {
+    const bg = lastBackground(style);
+    if (typeof bg !== "string") return undefined;
+    const v = bg.trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}(ff)?$/.test(v)) return undefined;
+    const rgb = v.slice(0, 7);
+    if (!grounds.has(rgb)) return undefined;
+    return [style, { backgroundColor: rgb + Math.round(PLATE_ALPHA * 255).toString(16).padStart(2, "0") }];
+}
+
+/** 要素を作る関数を包む（props の場所は propsIndex 番目）。包めたら true */
+function patchCreator(holder: Record<string, any>, key: string, propsIndex: number): boolean {
+    if (!holder || typeof holder[key] !== "function") return false;
+    try {
+        instead(holder, key, (args, original) => {
+            if (!photoMode) return original(...args);
+            const props = args[propsIndex] as Record<string, any> | null | undefined;
+            if (!props || typeof props !== "object" || props.style == null) return original(...args);
+            const grounds = groundSet();
+            const style = grounds && grounds.size ? clearGroundPlate(props.style, grounds) : undefined;
+            if (!style) return original(...args);
+            gradientState.plates++;
+            const next = args.slice();
+            next[propsIndex] = { ...props, style };
+            return original(...next);
+        });
+        gradientState.plateHooks.push(key);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+let platesWatching = false;
+function watchGroundPlates() {
+    if (platesWatching) return;
+    platesWatching = true;
+    waitFor(byProps("jsx", "jsxs"), runtime => {
+        if (!isObject(runtime) || isProxyLike(runtime)) return;
+        patchCreator(runtime, "jsx", 1);
+        patchCreator(runtime, "jsxs", 1);
+    });
+    waitFor(byProps("createElement", "useState"), React => {
+        if (!isObject(React) || isProxyLike(React)) return;
+        patchCreator(React, "createElement", 1);
+    });
+}
+
 /** 一覧のファイルの default を包む。default が包めなければ、名前に Chat を含む部品を包む */
 function watchBehindPart(path: string) {
     const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
@@ -1300,6 +1407,7 @@ function watchThemedGradients() {
     for (const path of PHOTO_BACKGROUND_PATHS) watchBackgroundPart(path);
     for (const path of PHOTO_BEHIND_PATHS) watchBehindPart(path);
     for (const [path, label] of NATIVE_GROUND_PARTS) watchNativeGround(path, label);
+    try { watchGroundPlates(); } catch (err) { log("warn", "地の色の板を透かす仕組みを入れられませんでした", err); }
     try { watchLinearGradients(); } catch (err) { log("warn", "グラデーションの土台を探せませんでした", err); }
     try { watchOverrides(); } catch { }
 }

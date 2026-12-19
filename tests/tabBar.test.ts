@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { activeTab, serverTarget, TABS, tabsWidth, visibleTabs } from "../src/js/plugins/nexcordTabBar/tabs";
+import { activeTab, serverTarget, TABS, tabLabelSize, tabsWidth, visibleTabs } from "../src/js/plugins/nexcordTabBar/tabs";
 import { gradientBands } from "../src/js/ui/customizeModel";
 import { alphaBands, hasIcon, splitAlpha } from "../src/js/ui/icons";
 import { glassNativeId, nativeGlassKind } from "../src/js/ui/LiquidGlass";
@@ -17,8 +17,8 @@ import { wrapExports, wrapPart } from "../src/js/ui/wrapPart";
 
 test("タブは Nexcord-UI-Icons のアイコンを使い、整理パネル・Mirei はオンのときだけ出す", () => {
     for (const tab of TABS) assert.ok(hasIcon(tab.icon), tab.icon);
-    assert.deepEqual(visibleTabs({ navigator: true, mirei: true }).map(t => t.id), ["servers", "dm", "organize", "mirei"]);
-    assert.deepEqual(visibleTabs({ navigator: false, mirei: false }).map(t => t.id), ["servers", "dm"]);
+    assert.deepEqual(visibleTabs({ navigator: true, mirei: true }).map(t => t.id), ["servers", "dm", "organize", "mirei", "settings"]);
+    assert.deepEqual(visibleTabs({ navigator: false, mirei: false }).map(t => t.id), ["servers", "dm", "settings"]);
     assert.ok(hasIcon("tabNotifications"));
 });
 
@@ -78,10 +78,14 @@ test("本物のガラスの目印（tweak 0.0.19 の Glass.m が読む形）", (
 });
 
 test("タブの並びの幅は画面の幅から決める（名前の欄には幅がないため）", () => {
-    assert.equal(tabsWidth(430), 240);
+    assert.equal(tabsWidth(430), 265);
+    assert.equal(tabsWidth(375), 210);
     assert.equal(tabsWidth(320), 170, "狭くても 170 は取る");
-    assert.equal(tabsWidth(1024), 360, "iPad でも広げすぎない");
-    assert.equal(tabsWidth(Number.NaN), 200);
+    assert.equal(tabsWidth(1024), 380, "iPad でも広げすぎない");
+    assert.equal(tabsWidth(Number.NaN), 225);
+    assert.equal(tabLabelSize(42), 9);
+    assert.equal(tabLabelSize(46), 9.5);
+    assert.equal(tabLabelSize(60), 10);
 });
 
 test("グラデーションの透明度は、色と分けて渡す（rgba のつやが白い不透明になった件）", () => {
@@ -93,4 +97,30 @@ test("グラデーションの透明度は、色と分けて渡す（rgba のつ
     const solid = gradientBands(["#ff0000", "#0000ff"], 0, 3);
     assert.equal(bands.direction, solid.direction);
     assert.deepEqual(bands.bands, ["rgba(0, 0, 255, 0)", "rgba(128, 0, 128, 0.5)", "rgba(255, 0, 0, 1)"], "元の帯と同じ向きで、透明度もつなぐ");
+});
+
+test("Mirei のバーは、入力欄の下の余白の中へ下げる（ホームバーの分は残す）", async () => {
+    const { bannerDrop, BOTTOM_KEEP } = await import("../src/js/plugins/mireiAI/chatInput");
+    assert.equal(bannerDrop(34), 34 - BOTTOM_KEEP);
+    assert.equal(bannerDrop(6), 0, "余白が少なければ下げない（キーボードを開いているとき）");
+    assert.equal(bannerDrop(undefined), 0);
+    assert.equal(bannerDrop("34"), 0, "数でなければ下げない");
+});
+
+test("入力中の表示：箱なら下にすき間と丸い角を足し、箱でなければそのまま", async () => {
+    const { spaceTyping, TYPING_GAP } = await import("../src/js/ui/chatLayout");
+    const { setUIForTesting } = await import("../src/js/ui/react");
+    const cloneElement = (el: any, props: any) => ({ ...el, props: { ...el.props, ...(props ?? {}) } });
+    setUIForTesting({ cloneElement } as any, {} as any);
+    try {
+        const box = { type: "RCTView", props: { style: { position: "absolute" } } };
+        const out = spaceTyping(box) as any;
+        assert.deepEqual(out.props.style, [{ position: "absolute" }, { marginBottom: TYPING_GAP, borderRadius: 14 }]);
+        function Part() { return null; }
+        const part = { type: Part, props: {} };
+        assert.equal(spaceTyping(part), part);
+        assert.equal(spaceTyping(null), null);
+    } finally {
+        setUIForTesting(undefined, undefined);
+    }
 });

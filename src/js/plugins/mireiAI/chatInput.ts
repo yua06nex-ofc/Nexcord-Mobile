@@ -34,12 +34,41 @@ export function setChatBackdrop(component: (() => unknown) | undefined) {
     emit();
 }
 
+/**
+ * バーを画面のいちばん下に寄せる量。入力欄の箱は、下にホームバーの分の余白（paddingBottom）を持つので、
+ * バーをその余白の中へ下げる。ホームバーの線と重ならないよう、下に BOTTOM_KEEP だけ残す。
+ * キーボードを開いているときは、Discord が余白をなくすので、ここも 0 になる
+ */
+export const BOTTOM_KEEP = 10;
+export function bannerDrop(paddingBottom: unknown) {
+    const pad = typeof paddingBottom === "number" && Number.isFinite(paddingBottom) ? paddingBottom : 0;
+    return Math.max(0, Math.round(pad - BOTTOM_KEEP));
+}
+
 /** 入力欄の中に必ず置く枠。中身がなければ何も描かない（入力欄の形を変えないように、枠はいつも置く） */
-function BannerSlot() {
+function BannerSlot(props: { drop?: number; }) {
     const React = getReact();
+    const { View } = getReactNative();
     const [, rerender] = React.useReducer((n: number) => n + 1, 0);
     React.useEffect(() => onChatInputChange(rerender), []);
-    return Banner ? h(getBoundary(), null, h(Banner, null)) : null;
+    if (!Banner) return null;
+    const drop = props.drop ?? 0;
+    const inner = h(getBoundary(), null, h(Banner, null));
+    return drop > 0 && View ? h(View, { style: { marginBottom: -drop } }, inner) : inner;
+}
+
+function paddingBottomOf(style: unknown): unknown {
+    if (Array.isArray(style)) {
+        let found: unknown;
+        for (const item of style) {
+            const value = paddingBottomOf(item);
+            if (value !== undefined) found = value;
+        }
+        return found;
+    }
+    if (!style || typeof style !== "object") return undefined;
+    const s = style as Record<string, unknown>;
+    return s.paddingBottom ?? s.paddingVertical ?? s.padding;
 }
 
 /** 入力欄の箱の後ろに敷く枠（中身は zIndex -1 で、入力欄とバーの後ろに回る） */
@@ -86,8 +115,10 @@ function labelOf(type: any): string {
 function appendSlot(element: any, path: string[]) {
     const React = getReact();
     chatInputState.path = path.join(" › ");
+    const pad = paddingBottomOf(element.props.style);
+    chatInputState.bottomPad = typeof pad === "number" ? pad : -1;
     setPlacement("inside");
-    return React.cloneElement!(element, undefined, element.props.children, h(BannerSlot, { key: "nexcord-mirei-bar" }), h(BackdropSlot, { key: "nexcord-glass" }));
+    return React.cloneElement!(element, undefined, element.props.children, h(BannerSlot, { key: "nexcord-mirei-bar", drop: bannerDrop(pad) }), h(BackdropSlot, { key: "nexcord-glass" }));
 }
 
 let emitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -180,6 +211,8 @@ export const chatInputState = {
     rootType: "",
     /** 診断用：バーを足した箱までのたどり方 */
     path: "",
+    /** 診断用：バーを足した箱の下の余白（-1 は分からない）。バーはこの余白の中へ下げる */
+    bottomPad: -1,
     /** いま画面に出ている入力欄の数 */
     mounted: 0,
     /** 診断用：入力欄まわりのファイル */

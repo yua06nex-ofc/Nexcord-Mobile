@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { clearColor, clearGroundProps, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoBehind, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto, wrapNativeGround } from "../src/js/theme/gradient";
+import { clearColor, clearGroundPlate, clearGroundProps, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoBehind, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto, wrapNativeGround } from "../src/js/theme/gradient";
 import { panelVeil, photoPlacement, usableOffset } from "../src/js/ui/ThemeBackground";
 import { setUIForTesting } from "../src/js/ui/react";
 import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
@@ -544,4 +544,15 @@ test("ネイティブの部品の差し替え：ref をそのまま渡し、写�
     } finally {
         setUIForTesting(undefined, undefined);
     }
+});
+
+test("地の色の板：グラデーションの地の色そのものの style だけを、ほとんど透明にする（入力欄の紫の帯・手を振るの地）", () => {
+    const grounds = new Set(["#271c33", "#33272c"]);
+    assert.deepEqual(clearGroundPlate({ backgroundColor: "#271C33" }, grounds), [{ backgroundColor: "#271C33" }, { backgroundColor: "#271c331f" }]);
+    const nested = [{ flex: 1 }, [{ backgroundColor: "#000000" }, { backgroundColor: "#33272cff" }]];
+    assert.deepEqual(clearGroundPlate(nested, grounds), [nested, { backgroundColor: "#33272c1f" }], "いちばん後ろの色を見る");
+    assert.equal(clearGroundPlate([{ backgroundColor: "#271c33" }, { backgroundColor: "#111111" }], grounds), undefined, "効くのは後ろの色");
+    assert.equal(clearGroundPlate({ backgroundColor: "#271c3380" }, grounds), undefined, "半透明の色は Discord の意図なので残す");
+    assert.equal(clearGroundPlate({ flex: 1 }, grounds), undefined);
+    assert.equal(clearGroundPlate(null, grounds), undefined);
 });

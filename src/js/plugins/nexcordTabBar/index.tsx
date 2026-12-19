@@ -23,9 +23,10 @@ import { byStoreName, find, nameOf, waitForFilePath } from "../../metro";
 import { haptic } from "../../native/haptics";
 import { openDirectMessages, openGuild } from "../../native/navigate";
 import { panelColors, solidPalette } from "../../theme";
+import { blend } from "../../theme/colors";
 import { Icon } from "../../ui/icons";
 import { LiquidGlass, nativeGlassKind } from "../../ui/LiquidGlass";
-import { getBoundary } from "../../ui/overlay";
+import { getBoundary, openSettings } from "../../ui/overlay";
 import { COLORS, withAlpha } from "../../ui/panelColors";
 import { getReact, getReactNative, h } from "../../ui/react";
 import { showToast } from "../../ui/toast";
@@ -33,7 +34,7 @@ import { wrapExports } from "../../ui/wrapPart";
 import { openMireiBar } from "../mireiAI/ui";
 import { openNavigator } from "../nexcordNavigator";
 import { discordSource } from "../nexcordNavigator/stores";
-import { activeTab, serverTarget, type TabDef, type TabId, tabsWidth, visibleTabs } from "./tabs";
+import { activeTab, serverTarget, type TabDef, type TabId, tabLabelSize, tabsWidth, visibleTabs } from "./tabs";
 
 const NAME = "NexcordTabBar";
 const YOU_BAR = "modules/main_tabs_v2/native/you_bar/";
@@ -137,6 +138,9 @@ function pressTab(id: TabId) {
         case "mirei":
             openMireiBar();
             break;
+        case "settings":
+            ok = openSettings();
+            break;
     }
     if (!ok) {
         tabBarState.failed++;
@@ -154,6 +158,8 @@ function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labe
     const { View, Text, Pressable } = getReactNative();
     const { tab, selected, accent } = props;
     const color = selected ? accent : withAlpha(COLORS.text, 0.8);
+    // 選んだタブの名前は、色のついたカプセルの上でも読めるよう、アクセントを白に寄せる
+    const labelColor = selected ? blend(accent, "#ffffff", 0.55) : color;
     return h(Pressable, {
         onPress: () => pressTab(tab.id),
         hitSlop: 4,
@@ -165,7 +171,7 @@ function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labe
     <View style={{ width: Math.min(58, props.width - 4), height: props.labels ? 50 : 42, alignItems: "center", justifyContent: "center" }}>
         {selected ? <LiquidGlass radius={props.labels ? 17 : 15} accent={accent} variant="clear" sheen={false} tint={`${accent}38`} interactive /> : null}
         <Icon name={tab.icon} size={props.labels ? 23 : 25} color={color} active={selected} />
-        {props.labels ? <Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: selected ? "800" : "600", marginTop: 2, letterSpacing: -0.1 }}>{tab.label}</Text> : null}
+        {props.labels ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: labelColor, fontSize: tabLabelSize(props.width), fontWeight: selected ? "800" : "600", marginTop: 2, letterSpacing: -0.2, maxWidth: props.width - 2 }}>{tab.label}</Text> : null}
     </View>);
 }
 

@@ -29,6 +29,7 @@ import { installTheme } from "./theme";
 import { installMessageEvents } from "./api/messageEvents";
 import { installSendTrace } from "./api/sendTrace";
 import { panelActions } from "./ui/SettingsPanel";
+import { installChatLayout } from "./ui/chatLayout";
 
 declare const NEXCORD_VERSION: string;
 
@@ -112,6 +113,13 @@ function main() {
         installTheme();
     } catch (err) {
         log("error", "テーマを組み込めませんでした", err);
+    }
+
+    // チャットの画面の細かい配置（入力中の表示を入力欄から離す）
+    try {
+        installChatLayout();
+    } catch (err) {
+        log("warn", "チャットの配置を整えられませんでした", err);
     }
 
     // 送信・編集の直前にプラグインがメッセージを書き換えられるようにする
