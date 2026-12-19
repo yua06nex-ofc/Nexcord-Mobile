@@ -130,7 +130,10 @@ NSData *NXPreamble(NXSafeReason safe, NSString *bundleSource, NSString *path, NS
         // JS から頼める操作（Commands.m）
         @"commands": @[@"reload", @"menu", @"pickImage", @"shareFile", @"deleteBackground", @"setAppIcon", @"trimMemory", @"memoryUsage", @"setShortcuts", @"takeShortcut", @"powerState", @"setFrameCap"],
         // tweak 0.0.18 から：結果を NSUserDefaults にも残す（results）・進み具合を残す（trace）（Commands.m）
-        @"features": @[@"results", @"trace"],
+        // tweak 0.0.19 から：nativeID が nexcord.glass: の View にネイティブのガラスを敷く（liquidGlass、Glass.m）
+        @"features": @[@"results", @"trace", @"liquidGlass"],
+        // ガラスの種類：liquid（iOS 26 の UIGlassEffect）・blur（それより前の iOS のぼかし）・none（敷けない）
+        @"glass": NXStatusGet(@"glass") ?: @"none",
     };
     NSData *json = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
     NSString *js = [NSString stringWithFormat:@"globalThis.__NEXCORD_NATIVE__=%@;\n", [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];

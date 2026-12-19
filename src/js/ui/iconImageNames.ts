@@ -13,3 +13,11 @@ export const REST_ICON_WIDTH = 1.7;
 /** 太い線の版の太さ。strokeWidth を 2 以上にして使うアイコンにだけ作る */
 export const BOLD_ICON_WIDTH = 2.4;
 export const BOLD_ICONS = ["close", "check", "chevron", "back", "down", "plus"] as const;
+
+/**
+ * PNG の予備を作らないアイコン：フォルダ・自動のフォルダの絵（folderXxx・autoXxx）。
+ * 整理パネルを開くころには react-native-svg が読み込まれているうえ、塗りの絵が細かく、PNG にすると nexcord.js が 90 KB ほど増えるため
+ */
+export function hasIconImage(name: string) {
+    return !/^(folder|auto)[A-Z]/.test(name);
+}

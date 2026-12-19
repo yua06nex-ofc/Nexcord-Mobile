@@ -199,6 +199,7 @@ static NSData *BuildScript(NSString *path) {
     NXCommandsBegin();
     NXDeviceBegin();
     NXMediaBegin();
+    NXGlassBegin();
 
     BOOL hooked = NO;
     if (NSClassFromString(@"RCTInstance") && class_getInstanceMethod(NSClassFromString(@"RCTInstance"), @selector(_loadScriptFromSource:))) {

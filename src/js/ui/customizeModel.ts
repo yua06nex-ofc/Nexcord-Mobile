@@ -23,7 +23,7 @@ export const MODE_SHORT: Record<BackgroundMode, string> = { solid: "単色", gra
 
 /** チャットの見た目の名前と説明 */
 export const CHAT_STYLE_LABELS: Record<ChatStyle, { label: string; note: string; }> = {
-    glass: { label: "ガラス", note: "半透明の入力欄と、やわらかいアクセント" },
+    glass: { label: "Liquid Glass", note: "すき通った入力欄と光る縁、やわらかいアクセント" },
     vivid: { label: "くっきり", note: "アクセントを濃くして、メンションを目立たせる" },
     discord: { label: "Discord のまま", note: "チャットの色は Discord の標準" }
 };

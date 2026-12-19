@@ -12,8 +12,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { clearColor, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto } from "../src/js/theme/gradient";
-import { photoPlacement, usableOffset } from "../src/js/ui/ThemeBackground";
+import { clearColor, colorAt, gradientColorsFor, gradientContextColors, GRADIENT_DEFAULTS, isThemeGradientColors, photoBehind, photoFromRendered, photoGradientColors, photoStandIn, readColor, resample, rewritePreset, setPhotoStandIn, underlayPhoto } from "../src/js/theme/gradient";
+import { panelVeil, photoPlacement, usableOffset } from "../src/js/ui/ThemeBackground";
 import { setUIForTesting } from "../src/js/ui/react";
 import { TOKEN_MAP, toDiscordColor } from "../src/js/theme/colors";
 
@@ -39,7 +39,8 @@ __d(function (g, r, i, a, module, exports) {
     // 本物と同じく、プリセットの色の名前は生の色の表から直接読まれる
     exports.RawColor = { BG_GRADIENT_AURORA_1: "#062053", BG_GRADIENT_AURORA_2: "#191a60", BG_GRADIENT_AURORA_3: "#13929a", BG_GRADIENT_AURORA_4: "#218573", BG_GRADIENT_AURORA_5: "#1b2e66", BRAND_500: "#5865f2" };
     exports.tokenFor = function (name) { var t = {}; t[key] = name; return t; };
-    exports.default = { internal: { resolveSemanticColor: function () { return "#111111"; } } };
+    // 返す色は globalThis.nextColor で変えられる（写真のときのグラデーションの地の色を試す）
+    exports.default = { internal: { resolveSemanticColor: function () { return globalThis.nextColor || "#111111"; } } };
     r(10).fileFinishedImporting("../discord_common/js/packages/tokens/native.tsx");
 }, 20, [10]);
 __d(function (g, r, i, a, module, exports) {
@@ -106,7 +107,13 @@ __d(function (g, r, i, a, module, exports) {
     exports.useGradientTop = function () { return { backgroundColor: "#33272c", other: 1 }; };
     r(10).fileFinishedImporting("modules/client_themes/native/ClientThemesOverrides.tsx");
 }, 94, [10]);
-__r(20); __r(30); __r(50); __r(40); __r(60); __r(70); __r(80); __r(90); __r(91); __r(92); __r(93); __r(94);
+__d(function (g, r, i, a, module, exports) {
+    // メッセージの一覧（本物は、ネイティブの DCDChat を描く）
+    exports.default = { $$typeof: Symbol.for("react.memo"), type: function ChatView(props) { return { type: "DCDChat", props: { style: { flex: 1, backgroundColor: "#080808" }, channelId: props.channelId } }; } };
+    exports.useChatViewThing = function () { return 1; };
+    r(10).fileFinishedImporting("modules/chat/native/ChatView.tsx");
+}, 95, [10]);
+__r(20); __r(30); __r(50); __r(40); __r(60); __r(70); __r(80); __r(90); __r(91); __r(92); __r(93); __r(94); __r(95);
 `;
 
 function boot(theme: Record<string, unknown>) {
@@ -380,6 +387,33 @@ test("写真＋グラデーション：テーマの色のグラデーション�
     assert.deepEqual({ ...vm.runInContext("__r(94).useGradientTop()", ctx) }, { backgroundColor: "#33272c00", other: 1 });
 });
 
+test("写真のとき：グラデーションの地の色で塗る色はほとんど透明にし、ほかの色と、グラデーションだけのときはそのまま", { skip }, () => {
+    const theme = { preset: "sakura", gradient: true, gradientPreset: "sunset", gradientAngle: 45, gradientOverlay: 40, images: ["nexcord-local:a.jpg"], activeImage: "nexcord-local:a.jpg" };
+    const { ctx, tokens } = boot(theme);
+    const colors = gradientColorsFor({ ...GRADIENT_DEFAULTS, gradient: true, gradientPreset: "sunset", gradientAngle: 45 });
+    const ground = gradientContextColors(colors, 45);
+    const resolve = (t: any, name: string) => t.default.internal.resolveSemanticColor("darker", t.tokenFor(name), { gradient: { id: 12 } });
+    // v0.0.42 の実機の、入力欄のまわりの帯（グラデーションの端の色）
+    ctx.nextColor = ground["gradient.bottom"];
+    assert.equal(resolve(tokens, "MOBILE_KEYBOARD_GAP_BACKGROUND"), ground["gradient.bottom"] + "33", "濃さを 2 割に");
+    ctx.nextColor = ground["gradient.top"] + "cc";
+    assert.equal(resolve(tokens, "BACKGROUND_BASE_LOW"), ground["gradient.top"] + "29", "半透明なら、その濃さの 2 割");
+    ctx.nextColor = ground["gradient.primary"];
+    assert.equal(resolve(tokens, "TEXT_BRAND_SOMETHING"), ground["gradient.primary"], "明るい元の色（文字やアイコンにも使う）は変えない");
+    ctx.nextColor = ground["gradient.bottom"];
+    assert.equal(resolve(tokens, "TEXT_ON_GRADIENT"), ground["gradient.bottom"], "文字の色は、同じ色でも消さない");
+    ctx.nextColor = "#123456";
+    assert.equal(resolve(tokens, "BACKGROUND_BASE_LOW"), "#123456", "ほかの色はそのまま");
+    // グラデーションだけのときは、地の色をそのまま使う
+    const only = boot({ preset: "sakura", gradient: true, gradientPreset: "sunset", gradientAngle: 45 });
+    only.ctx.nextColor = ground["gradient.bottom"];
+    assert.equal(resolve(only.tokens, "MOBILE_KEYBOARD_GAP_BACKGROUND"), ground["gradient.bottom"]);
+    // メッセージの一覧は、写真の部品が未登録のこのテストでは、描いたものをそのまま返す（壊さない）
+    const chat = vm.runInContext("__r(95).default", ctx);
+    assert.equal(chat.type({ channelId: "1" }).props.channelId, "1");
+    assert.equal(vm.runInContext("__r(95).useChatViewThing()", ctx), 1, "フックは包まない");
+});
+
 test("グラデーションだけのときは、土台も帯の色もそのまま", { skip }, () => {
     const { ctx } = boot({ preset: "sakura", gradient: true, gradientPreset: "sunset" });
     const LinearGradient = vm.runInContext("__r(92).default", ctx);
@@ -426,6 +460,39 @@ test("写真の箱：元の部品が描いたものの外側の形を使い、�
     } finally {
         setUIForTesting(undefined, undefined);
     }
+});
+
+test("メッセージの一覧：一覧の 1 つ前に写真を置き、ネイティブの箱の濃い地だけを透かす", () => {
+    const createElement = (type: unknown, props: any, ...children: unknown[]) => ({ type, props: { ...(props ?? {}), children: children.length > 1 ? children : children[0] }, key: props?.key ?? null });
+    const cloneElement = (el: any, props: any) => ({ ...el, props: { ...el.props, ...(props ?? {}) } });
+    setUIForTesting({ createElement, cloneElement, Fragment: "Fragment" } as any, { View: "View" } as any);
+    try {
+        const Photo = () => null;
+        setPhotoStandIn(Photo);
+        const chat = { type: "DCDChat", props: { style: { flex: 1, backgroundColor: "#080808" } } };
+        const out = photoBehind(chat) as any;
+        assert.equal(out.type, "Fragment");
+        assert.equal(out.props.children[0].type, Photo, "写真が先（奥）");
+        assert.deepEqual(out.props.children[1].props.style, [{ flex: 1, backgroundColor: "#080808" }, { backgroundColor: "transparent" }], "一覧の黒い地は透かす");
+        const clear = { type: "DCDChat", props: { style: [{ flex: 1 }, { backgroundColor: "#08080800" }] } };
+        assert.equal((photoBehind(clear) as any).props.children[1], clear, "透明な地はそのまま");
+        function Inner() { return null; }
+        const part = { type: Inner, props: { style: { backgroundColor: "#080808" } } };
+        assert.equal((photoBehind(part) as any).props.children[1], part, "部品の地は変えない（中で描く箱は分からない）");
+        assert.equal(photoBehind(null), null);
+        setPhotoStandIn(undefined);
+        assert.equal(photoBehind(chat), chat, "写真の部品がなければそのまま");
+    } finally {
+        setUIForTesting(undefined, undefined);
+    }
+});
+
+test("写真の上の、テーマの地の色の膜：パネルの濃さで透明から 45% まで", () => {
+    assert.equal(panelVeil(100, "#2a1720"), "rgba(42, 23, 32, 0.45)");
+    assert.equal(panelVeil(50, "#2a1720"), "rgba(42, 23, 32, 0.225)");
+    assert.equal(panelVeil(0, "#2a1720"), "rgba(42, 23, 32, 0)");
+    assert.equal(panelVeil(150, undefined), "rgba(0, 0, 0, 0.45)", "地の色が分からなければ黒、濃さは 100% まで");
+    assert.equal(panelVeil(Number.NaN, "#2a1720"), "rgba(42, 23, 32, 0)");
 });
 
 test("写真の置き方：箱にすき間ができないよう、ずらす量を収める", () => {

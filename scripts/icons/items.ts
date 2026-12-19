@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 
 import { ICON_DEFS } from "../../src/js/ui/icons";
-import { BOLD_ICON_WIDTH, BOLD_ICONS, ICON_IMAGE_SIZE, REST_ICON_WIDTH } from "../../src/js/ui/iconImageNames";
+import { BOLD_ICON_WIDTH, BOLD_ICONS, hasIconImage, ICON_IMAGE_SIZE, REST_ICON_WIDTH } from "../../src/js/ui/iconImageNames";
 
 export { ICON_IMAGE_SIZE };
 
@@ -80,7 +80,7 @@ export function absolutePath(d: string): string {
     return out.join(" ");
 }
 
-export const ICON_IMAGE_ITEMS: IconImageItem[] = Object.entries(ICON_DEFS).flatMap(([name, def]) => {
+export const ICON_IMAGE_ITEMS: IconImageItem[] = Object.entries(ICON_DEFS).filter(([name]) => hasIconImage(name)).flatMap(([name, def]) => {
     const rest = absolutePath(def.rest);
     const items: IconImageItem[] = [{ key: name, mode: "stroke", width: REST_ICON_WIDTH, paths: [rest] }];
     if ((BOLD_ICONS as readonly string[]).includes(name)) items.push({ key: `${name}@bold`, mode: "stroke", width: BOLD_ICON_WIDTH, paths: [rest] });

@@ -7,7 +7,7 @@
 // 整理パネルの中身（ピン留め・未読・最近・DM・サーバー・フォルダ・検索）を組み立てる。
 // Discord のストアの読み方は stores.ts にまとめ、ここは渡された NavSource だけを見る（テストしやすいように）。
 // フォルダは 3 種類：自動でまとまるフォルダ（メンション・未読・よく使う・通話中・ミュート中）、自分で作るフォルダ
-// （名前・色・絵文字を付け、長押ししてからサーバーを押すと入る）、Discord のフォルダ（そのまま見せる）。
+// （名前・色・アイコンを付け、長押ししてからサーバーを押すと入る）、Discord のフォルダ（そのまま見せる）。
 
 export interface NavChannel {
     id: string;
@@ -256,18 +256,44 @@ export interface NavFolderView {
     name: string;
     /** 色（#rrggbb） */
     color: string;
-    /** 絵文字（自分のフォルダ）か、決まった印（自動のフォルダ） */
-    emoji: string;
+    /** アイコン（Nexcord-UI-Icons のフォルダ・自動のフォルダの絵） */
+    icon: FolderIcon | AutoFolderIcon;
     guildIds: string[];
     /** 自動のフォルダの説明 */
     hint?: string;
 }
 
 /** 自分で作るフォルダ（設定に保存する形） */
-export interface SavedFolder { id: string; name: string; color: string; emoji: string; guildIds: string[]; }
+export interface SavedFolder { id: string; name: string; color: string; icon: FolderIcon; guildIds: string[]; }
 
 export const FOLDER_COLORS = ["#f47fb2", "#ff8a65", "#ffca28", "#66bb6a", "#29b6f6", "#7986cb", "#ab47bc", "#8d6e63", "#90a4ae"] as const;
-export const FOLDER_EMOJIS = ["📁", "🎮", "🎵", "📚", "💼", "🎨", "⭐", "🌸", "🔥", "💬", "🛠️", "🍀", "🐾", "🎬", "⚽", "🏫"] as const;
+/** 自分のフォルダに付けられるアイコン（ui/uiIcons.ts の名前）と、その呼び名 */
+export const FOLDER_ICONS = [
+    ["folderFolder", "フォルダ"], ["folderGame", "ゲーム"], ["folderMusic", "音楽"], ["folderBook", "本"], ["folderStudy", "勉強"],
+    ["folderWork", "仕事"], ["folderArt", "アート"], ["folderStar", "星"], ["folderSakura", "桜"], ["folderFlame", "炎"],
+    ["folderConversation", "会話"], ["folderTools", "工具"], ["folderClover", "四つ葉"], ["folderPaw", "肉球"], ["folderMovie", "映画"],
+    ["folderSports", "スポーツ"], ["folderSchool", "学校"]
+] as const;
+export type FolderIcon = typeof FOLDER_ICONS[number][0];
+export type AutoFolderIcon = "autoMentions" | "autoUnread" | "autoFrequent" | "autoInCall" | "autoMuted" | "autoDiscordFolder";
+const FOLDER_ICON_NAMES: readonly string[] = FOLDER_ICONS.map(([name]) => name);
+/** v0.0.43 までの絵文字から、近いアイコンへ（保存してあるフォルダを読むとき） */
+const ICON_OF_EMOJI: Readonly<Record<string, FolderIcon>> = {
+    "📁": "folderFolder", "🎮": "folderGame", "🎵": "folderMusic", "📚": "folderBook", "💼": "folderWork", "🎨": "folderArt",
+    "⭐": "folderStar", "🌸": "folderSakura", "🔥": "folderFlame", "💬": "folderConversation", "🛠️": "folderTools", "🍀": "folderClover",
+    "🐾": "folderPaw", "🎬": "folderMovie", "⚽": "folderSports", "🏫": "folderSchool"
+};
+
+/** フォルダのアイコンの呼び名（読み上げ用） */
+export function folderIconLabel(icon: string) {
+    return FOLDER_ICONS.find(([name]) => name === icon)?.[1] ?? "フォルダ";
+}
+
+function readFolderIcon(f: Record<string, unknown>): FolderIcon {
+    if (typeof f.icon === "string" && FOLDER_ICON_NAMES.includes(f.icon)) return f.icon as FolderIcon;
+    if (typeof f.emoji === "string" && ICON_OF_EMOJI[f.emoji]) return ICON_OF_EMOJI[f.emoji];
+    return "folderFolder";
+}
 const MAX_FOLDERS = 24;
 const MAX_FOLDER_NAME = 24;
 
@@ -287,7 +313,7 @@ export function readFolders(value: unknown): SavedFolder[] {
             id,
             name: typeof f.name === "string" && f.name.trim() ? f.name.trim().slice(0, MAX_FOLDER_NAME) : "フォルダ",
             color: typeof f.color === "string" && /^#[0-9a-f]{6}$/i.test(f.color) ? f.color.toLowerCase() : FOLDER_COLORS[0],
-            emoji: typeof f.emoji === "string" && f.emoji.length && f.emoji.length <= 8 ? f.emoji : FOLDER_EMOJIS[0],
+            icon: readFolderIcon(f),
             guildIds
         });
         if (folders.length >= MAX_FOLDERS) break;
@@ -300,7 +326,7 @@ export function newFolder(existing: readonly SavedFolder[], now = Date.now()): S
     let n = existing.length + 1;
     const names = new Set(existing.map(f => f.name));
     while (names.has(`フォルダ ${n}`)) n++;
-    return { id: `f-${now.toString(36)}`, name: `フォルダ ${n}`, color: FOLDER_COLORS[existing.length % FOLDER_COLORS.length], emoji: FOLDER_EMOJIS[0], guildIds: [] };
+    return { id: `f-${now.toString(36)}`, name: `フォルダ ${n}`, color: FOLDER_COLORS[existing.length % FOLDER_COLORS.length], icon: "folderFolder", guildIds: [] };
 }
 
 /** フォルダにサーバーを入れたり出したりする。入れたら true */
@@ -322,17 +348,17 @@ export function autoFolders(src: NavSource, usage: Readonly<Record<string, numbe
     const guilds = safe(() => src.guilds(), []);
     const items = guilds.map(g => guildItem(src, g));
     const folders: NavFolderView[] = [];
-    const add = (id: string, name: string, emoji: string, color: string, hint: string, ids: string[]) => {
-        if (ids.length) folders.push({ id: `auto-${id}`, kind: "auto", name, emoji, color, hint, guildIds: ids });
+    const add = (id: string, name: string, icon: AutoFolderIcon, color: string, hint: string, ids: string[]) => {
+        if (ids.length) folders.push({ id: `auto-${id}`, kind: "auto", name, icon, color, hint, guildIds: ids });
     };
-    add("mentions", "メンション", "＠", "#f04747", "自分あてのメッセージがあるサーバー", items.filter(i => i.mentions > 0).sort((a, b) => b.mentions - a.mentions).map(i => i.id));
-    add("unread", "未読", "●", "#f47fb2", "新しいメッセージがあるサーバー（ミュートは除く）", items.filter(i => i.unread && !i.muted).map(i => i.id));
+    add("mentions", "メンション", "autoMentions", "#f04747", "自分あてのメッセージがあるサーバー", items.filter(i => i.mentions > 0).sort((a, b) => b.mentions - a.mentions).map(i => i.id));
+    add("unread", "未読", "autoUnread", "#f47fb2", "新しいメッセージがあるサーバー（ミュートは除く）", items.filter(i => i.unread && !i.muted).map(i => i.id));
     const frequent = Object.entries(usage).filter(([id, n]) => n > 0 && guilds.some(g => g.id === id)).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => id);
-    add("frequent", "よく使う", "★", "#ffca28", "よく開くサーバー", frequent);
+    add("frequent", "よく使う", "autoFrequent", "#ffca28", "よく開くサーバー", frequent);
     if (src.voiceUsers) {
-        add("voice", "通話中", "🔊", "#43b581", "ボイスチャンネルに人がいるサーバー", items.filter(i => (safe(() => src.voiceUsers!(i.id), 0) ?? 0) > 0).map(i => i.id));
+        add("voice", "通話中", "autoInCall", "#43b581", "ボイスチャンネルに人がいるサーバー", items.filter(i => (safe(() => src.voiceUsers!(i.id), 0) ?? 0) > 0).map(i => i.id));
     }
-    add("muted", "ミュート中", "🔕", "#90a4ae", "通知を切っているサーバー", items.filter(i => i.muted).map(i => i.id));
+    add("muted", "ミュート中", "autoMuted", "#90a4ae", "通知を切っているサーバー", items.filter(i => i.muted).map(i => i.id));
     return folders;
 }
 
@@ -343,13 +369,13 @@ export function discordFolders(src: NavSource): NavFolderView[] {
         const ids = (folder.guildIds ?? []).filter(id => !!safe(() => src.guild(id), undefined));
         if (folder.id == null || ids.length < 2 && !folder.name) continue;
         if (!ids.length) continue;
-        folders.push({ id: `discord-${folder.id}`, kind: "discord", name: folder.name || "フォルダ", color: colorOf(folder.color) ?? "#7289da", emoji: "🗂️", guildIds: ids });
+        folders.push({ id: `discord-${folder.id}`, kind: "discord", name: folder.name || "フォルダ", color: colorOf(folder.color) ?? "#7289da", icon: "autoDiscordFolder", guildIds: ids });
     }
     return folders;
 }
 
 export function mineFolderViews(saved: readonly SavedFolder[]): NavFolderView[] {
-    return saved.map(f => ({ id: f.id, kind: "mine" as const, name: f.name, color: f.color, emoji: f.emoji, guildIds: [...f.guildIds] }));
+    return saved.map(f => ({ id: f.id, kind: "mine" as const, name: f.name, color: f.color, icon: f.icon, guildIds: [...f.guildIds] }));
 }
 
 /** フォルダの中身（開かずに分かるように、サーバーの絵と未読の数） */

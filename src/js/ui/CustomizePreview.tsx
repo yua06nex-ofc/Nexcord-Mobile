@@ -10,6 +10,7 @@
 // カスタマイズの画面の上の見本。チャットの頭・メッセージ・添付・メンションの行・リアクション・入力欄を、
 // 選んでいる下書きの色・背景・フォント・チャットの見た目で描く
 // （Discord 全体には、保存して再読み込みしたときに反映される）。アイコンのタブでは、ホーム画面のアイコンを大きく出す。
+// 写真の重ね方（グラデーション・黒い幕・テーマの色の膜の順）は、ui/ThemeBackground の PhotoLayers と同じ。
 
 import type { ThemeSettings } from "../theme";
 import { mix } from "../theme/colors";
@@ -19,6 +20,7 @@ import { APP_ICONS, iconPreviewUri } from "../native/appIcon";
 import { imageUri } from "../native/media";
 import { backgroundMode, type ChatLook, chatLook, MODE_LABELS, themeColors, themeName, usesPhoto } from "./customizeModel";
 import { GradientFill, Icon } from "./icons";
+import { panelVeil } from "./ThemeBackground";
 import { COLORS } from "./panelColors";
 import { getReactNative, h } from "./react";
 
@@ -33,12 +35,13 @@ function Backdrop(props: { theme: ThemeSettings; base: string; }) {
         return (
             <View style={{ ...FILL, backgroundColor: mix(props.base, "black", 0.4) }}>
                 {h(Image, { source: { uri: imageUri(theme.activeImage) }, resizeMode: theme.imageFit === "contain" ? "contain" : "cover", blurRadius: theme.blur > 0 ? theme.blur / 2 : undefined, style: { width: "100%", height: "100%" } })}
-                <View style={{ ...FILL, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
                 {overlayActive(theme) ? (
                     <View style={{ ...FILL, opacity: Math.min(0.8, theme.gradientOverlay / 100) }}>
                         <GradientFill colors={gradientColorsFor(theme)} angle={theme.gradientAngle} />
                     </View>
                 ) : null}
+                <View style={{ ...FILL, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
+                <View style={{ ...FILL, backgroundColor: panelVeil(theme.panelOpacity, props.base) }} />
             </View>
         );
     }

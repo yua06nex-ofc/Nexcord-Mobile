@@ -98,3 +98,11 @@ BOOL NXHandleDeviceCommand(NSString *action, NSDictionary *command);
 BOOL NXEventsReady(void);
 /** 3 本の指の長押しで復旧メニューを開けるようにする（窓ごとに 1 回） */
 void NXAttachMenuGesture(UIWindow *window);
+
+// Liquid Glass（Glass.m）
+/** nativeID が nexcord.glass: で始まる View に、ネイティブのガラスを敷けるようにする。起動時に 1 回呼ぶ */
+void NXGlassBegin(void);
+/** iOS 26 の本物の Liquid Glass（UIGlassEffect）が使えるか */
+BOOL NXNativeGlassAvailable(void);
+/** これまでに敷いたガラスの数 */
+NSInteger NXGlassCount(void);

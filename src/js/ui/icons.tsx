@@ -15,6 +15,7 @@ import { ICON_IMAGES } from "./iconImages";
 import { gradientBands } from "./customizeModel";
 import { COLORS } from "./panelColors";
 import { getReact, getReactNative, h } from "./react";
+import { UI_ICONS } from "./uiIcons";
 
 interface SvgParts {
     Svg: unknown; Path: unknown; Defs?: unknown; LinearGradient?: unknown; Stop?: unknown; Rect?: unknown;
@@ -46,7 +47,7 @@ interface IconDef {
     /** ふだん（線で描く） */
     rest: string;
     /** 選んでいるとき（塗りで描く）。ないときは rest を使う */
-    active?: string[];
+    active?: readonly string[];
 }
 
 // Nexcord-Settings-Kit/Tab-Icons の絵
@@ -120,12 +121,13 @@ const MORE: Record<string, IconDef> = {
     warning: { rest: "M12 3.8 21 19.5H3z M12 10v4.5 M12 17v.1" }
 };
 
-const ICONS: Record<string, IconDef> = { ...KIT, ...MORE };
+// Nexcord-UI-Icons（タブバー・フォルダ・自動のフォルダ）は uiIcons.ts（scripts/icons/importUiIcons.mts で作る）
+const ICONS: Record<string, IconDef> = { ...KIT, ...MORE, ...UI_ICONS };
 
 /** アイコンの絵の定義（scripts/icons で PNG の予備を作るときに読む） */
 export const ICON_DEFS: Readonly<Record<string, Readonly<IconDef>>> = ICONS;
 
-export type IconName = keyof typeof KIT | keyof typeof MORE;
+export type IconName = keyof typeof KIT | keyof typeof MORE | keyof typeof UI_ICONS;
 
 export function hasIcon(name: string): name is IconName {
     return name in ICONS;

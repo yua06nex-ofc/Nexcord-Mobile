@@ -1,0 +1,47 @@
+/*
+ * Nexcord Mobile, the iOS version of Nexcord
+ * Copyright (c) 2026 Axiethic Ltd NEX
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// タブバーのタブと、どのタブを選んでいるかの決まり（画面を持たないので、テストで確かめる）。
+
+export type TabId = "servers" | "dm" | "organize" | "mirei";
+
+export interface TabDef {
+    id: TabId;
+    label: string;
+    /** ui/uiIcons.ts のアイコンの名前（Nexcord-UI-Icons のタブバーの絵） */
+    icon: "tabServers" | "tabDm" | "tabOrganize" | "tabMireiAi";
+    /** 読み上げ */
+    a11y: string;
+}
+
+export const TABS: readonly TabDef[] = [
+    { id: "servers", label: "サーバー", icon: "tabServers", a11y: "サーバーを開く" },
+    { id: "dm", label: "DM", icon: "tabDm", a11y: "DM の一覧を開く" },
+    { id: "organize", label: "整理", icon: "tabOrganize", a11y: "整理パネルを開く" },
+    { id: "mirei", label: "Mirei", icon: "tabMireiAi", a11y: "Mirei AI を開く" }
+];
+
+/** 出すタブ。整理パネル・Mirei AI は、そのプラグインがオンのときだけ */
+export function visibleTabs(running: { navigator: boolean; mirei: boolean; }) {
+    return TABS.filter(t => (t.id !== "organize" || running.navigator) && (t.id !== "mirei" || running.mirei));
+}
+
+const isGuild = (id: string | null | undefined): id is string => typeof id === "string" && id.length > 0 && id !== "@me";
+
+/** いま選んでいるタブ（サーバーを開いていればサーバー、そうでなければ DM） */
+export function activeTab(guildId: string | null | undefined): TabId {
+    return isGuild(guildId) ? "servers" : "dm";
+}
+
+/**
+ * サーバーのタブを押したときに開くサーバー。いまサーバーを開いていれば undefined（そのまま）。
+ * 最後に開いていたサーバー、なければ一覧のいちばん上
+ */
+export function serverTarget(current: string | null | undefined, last: string | null | undefined, first: string | null | undefined) {
+    if (isGuild(current)) return undefined;
+    if (isGuild(last)) return last;
+    return isGuild(first) ? first : undefined;
+}

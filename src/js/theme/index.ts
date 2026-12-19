@@ -21,7 +21,7 @@ import { EXTRA_DEFAULTS, type ExtraSettings, imageActive, overlayActive, pickExt
 import { chatRowsReport, installChatRows } from "./chatRows";
 import { glassReport } from "./glassState";
 import { installFont, installRotation, themeRuntimeState } from "./runtime";
-import { discordGradientSuppressed, GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors } from "./gradient";
+import { discordGradientSuppressed, GRADIENT_DEFAULTS, gradientActive, type GradientSettings, gradientReport, gradientTokenColor, installGradient, noteGradientContext, patchGradientContext, patchGradientRawColors, photoGroundColor } from "./gradient";
 
 /** グラデーション中は、背景の色を置き換えない（Discord が背景を透かしてグラデーションを見せるため） */
 const BACKGROUND_KEYS = new Set<keyof Palette>(["bg0", "bg1", "bg2", "bg3", "bg4", "float", "input", "hover"]);
@@ -63,6 +63,9 @@ export const themeState = {
     brandNames: new Set<string>(),
     neutralTinted: 0,
     neutralNames: new Set<string>(),
+    /** 写真のとき、グラデーションの地の色で塗るところを薄くした回数と名前 */
+    groundCleared: 0,
+    groundNames: new Set<string>(),
     /** 色・グラデーションまわりのモジュールの中身（グラデーションの準備のため） */
     modules: [] as string[]
 };
@@ -173,6 +176,14 @@ function replaceSemanticColor(args: unknown[], result: unknown): string | undefi
         }
     }
     if (!palette || isLightTheme(args[0])) return undefined;
+    // 写真のとき：Discord がグラデーションの地の色で塗る色は、ほとんど透明にして写真を見せる（theme/gradient.ts の photoGroundColor）。
+    // 文字・アイコンの色は、たまたま同じ色でも消さない
+    const ground = name && /TEXT|ICON/.test(name) ? undefined : photoGroundColor(result);
+    if (ground) {
+        themeState.groundCleared++;
+        if (name && themeState.groundNames.size < 30) themeState.groundNames.add(name);
+        return ground;
+    }
     if (!name) {
         themeState.unknown++;
         if (!themeState.unknownSample) themeState.unknownSample = describeToken(args[1]);
@@ -387,6 +398,7 @@ export function themeReport() {
     lines.push(`  見た目で変えた色: 青紫→アクセント ${themeState.brandTinted} 回、灰色→色付け ${themeState.neutralTinted} 回`);
     if (themeState.brandNames.size) lines.push(`    青紫だった名前: ${[...themeState.brandNames].join(",")}`);
     if (themeState.neutralNames.size) lines.push(`    灰色だった名前: ${[...themeState.neutralNames].join(",")}`);
+    if (themeState.groundCleared) lines.push(`  写真で薄くした地の色: ${themeState.groundCleared} 回（${[...themeState.groundNames].join(",") || "名前なし"}）`);
     if (themeState.sample) lines.push(`  呼び出しの形: ${themeState.sample}`);
     if (themeState.unknown) lines.push(`  名前の分からなかった呼び出し: ${themeState.unknown} 回（${themeState.unknownSample}）`);
     const names = [...tokenNames.values()];

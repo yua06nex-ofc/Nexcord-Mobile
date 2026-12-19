@@ -19,6 +19,7 @@ import NexcordNavigator from "./nexcordNavigator";
 import NexcordNotifyRules from "./nexcordNotifyRules";
 import NexcordProfiles from "./nexcordProfiles";
 import NexcordShield from "./nexcordShield";
+import NexcordTabBar from "./nexcordTabBar";
 import NoNitroUpsell from "./noNitroUpsell";
 import PlatformIndicators from "./platformIndicators";
 import ReverseImageSearch from "./reverseImageSearch";
@@ -36,6 +37,7 @@ import WriteUpperCase from "./writeUpperCase";
 // 移植したプラグインをここに並べる。Nexcord 独自のものを先に、あとは名前順。
 export const plugins: PluginDef[] = [
     NexcordShield,
+    NexcordTabBar,
     MireiAI,
     NexcordLite,
     NexcordNoPromos,

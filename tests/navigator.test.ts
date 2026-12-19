@@ -11,10 +11,11 @@ import { test } from "node:test";
 
 import { resetSettingsForTesting } from "../src/js/api/settings";
 import {
-    addRecent, autoFolders, channelItem, channelKey, colorOf, countUsage, discordFolders, dmItems, FOLDER_COLORS, folderContents, guildGroups, guildKey, mineFolderViews, type NavChannel, newFolder, normalize,
+    addRecent, autoFolders, channelItem, channelKey, colorOf, countUsage, discordFolders, dmItems, FOLDER_COLORS, FOLDER_ICONS, folderContents, folderIconLabel, guildGroups, guildKey, mineFolderViews, type NavChannel, newFolder, normalize,
     type NavSource, parseKey, pinnedItems, readFolders, readKeys, readUsage, renameFolder, searchItems, searchSections, shortcutItems, toggleGuild, togglePin, unreadGroups, unreadItems, unreadSummary
 } from "../src/js/plugins/nexcordNavigator/data";
 import { createFolder, deleteFolder, flushRecents, folders, noteGuildUsage, renameSavedFolder, resetNavigatorStateForTesting, toggleFolderGuild, usage } from "../src/js/plugins/nexcordNavigator/state";
+import { hasIcon } from "../src/js/ui/icons";
 
 const ID = (n: number) => String(100000000000000000n + BigInt(n));
 
@@ -175,7 +176,7 @@ test("Discord のフォルダは、名前か 2 つ以上のサーバーがある
 
 test("フォルダの中身は、開かずに分かる（サーバーの絵・未読・メンション）", () => {
     const src = fakeSource();
-    const [mine] = mineFolderViews([{ id: "f-a", name: "あそび", color: "#66bb6a", emoji: "🎮", guildIds: [ID(1), ID(3), ID(2), "100000000000000999"] }]);
+    const [mine] = mineFolderViews([{ id: "f-a", name: "あそび", color: "#66bb6a", icon: "folderGame", guildIds: [ID(1), ID(3), ID(2), "100000000000000999"] }]);
     const contents = folderContents(src, mine);
     assert.deepEqual(contents.items.map(i => i.title), ["ゲーム部", "ミュートした鯖", "Nexus 開発"], "抜けたサーバーは出さない");
     assert.equal(contents.unread, 2, "ミュートしたサーバーは未読に数えない");
@@ -188,12 +189,16 @@ test("自分のフォルダ：保存された値を読む・作る・入れる/�
         { id: "f-1", name: "同じ id" },
         { id: "BAD ID", name: "だめ" },
         null,
-        { id: "f-2", name: "", color: "red", emoji: "とても長い絵文字のかわり" }
+        { id: "f-2", name: "", color: "red", emoji: "とても長い絵文字のかわり" },
+        { id: "f-3", name: "新しい形", icon: "folderSakura" },
+        { id: "f-4", name: "知らない名前", icon: "<script>" }
     ]);
     assert.deepEqual(read, [
-        { id: "f-1", name: "ゲーム", color: "#abcdef", emoji: "🎮", guildIds: [ID(1)] },
-        { id: "f-2", name: "フォルダ", color: FOLDER_COLORS[0], emoji: "📁", guildIds: [] }
-    ]);
+        { id: "f-1", name: "ゲーム", color: "#abcdef", icon: "folderGame", guildIds: [ID(1)] },
+        { id: "f-2", name: "フォルダ", color: FOLDER_COLORS[0], icon: "folderFolder", guildIds: [] },
+        { id: "f-3", name: "新しい形", color: FOLDER_COLORS[0], icon: "folderSakura", guildIds: [] },
+        { id: "f-4", name: "知らない名前", color: FOLDER_COLORS[0], icon: "folderFolder", guildIds: [] }
+    ], "前の絵文字は近いアイコンに移し、知らない名前は既定のアイコンにする");
     assert.deepEqual(readFolders("壊れた値"), []);
     assert.equal(readFolders(Array.from({ length: 40 }, (_, i) => ({ id: `f-${i}` }))).length, 24);
 
@@ -252,4 +257,17 @@ test("自分のフォルダと開いた回数を設定に保存する", () => {
     assert.deepEqual(usage(), { [ID(1)]: 2 }, "保存したものを読み直せる");
     resetNavigatorStateForTesting();
     resetSettingsForTesting();
+});
+
+test("フォルダのアイコンは、どれも Nexcord のアイコンにある（絵文字は使わない）", () => {
+    for (const [icon, label] of FOLDER_ICONS) {
+        assert.ok(hasIcon(icon), icon);
+        assert.equal(folderIconLabel(icon), label);
+    }
+    assert.equal(FOLDER_ICONS.length, 17);
+    const src = fakeSource();
+    for (const folder of [...autoFolders(src, { [ID(1)]: 3 }), ...discordFolders(src)]) {
+        assert.ok(hasIcon(folder.icon), `${folder.name} の ${folder.icon}`);
+        assert.ok(!/\p{Extended_Pictographic}/u.test(folder.icon), folder.name);
+    }
 });

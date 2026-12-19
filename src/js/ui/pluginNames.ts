@@ -37,6 +37,7 @@ const LOOKS: Record<string, PluginLook> = {
     NexcordLite: { title: "軽量モード", icon: "pulse", color: AMBER },
     NexcordNoPromos: { title: "宣伝を消す", icon: "close", color: ORANGE },
     NexcordNavigator: { title: "整理パネル", icon: "list", color: BLUE },
+    NexcordTabBar: { title: "タブバー", icon: "tabServers", color: INDIGO },
     NexcordProfiles: { title: "プロファイル", icon: "profile", color: INDIGO },
     NexcordNotifyRules: { title: "通知のルール", icon: "activity", color: PINK },
     NexcordHub: { title: "Nexcord Hub", icon: "home", color: TEAL },

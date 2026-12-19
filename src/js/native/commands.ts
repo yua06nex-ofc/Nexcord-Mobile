@@ -79,8 +79,11 @@ export const nativeState = {
     last: ""
 };
 
-/** tweak がその仕組みを持っているか（results：結果を NSUserDefaults にも残す・trace：進み具合を残す。tweak 0.0.18 から） */
-export function tweakHas(feature: "results" | "trace") {
+/**
+ * tweak がその仕組みを持っているか（results：結果を NSUserDefaults にも残す・trace：進み具合を残す。tweak 0.0.18 から。
+ * liquidGlass：nativeID が nexcord.glass: の View にネイティブのガラスを敷く。tweak 0.0.19 から）
+ */
+export function tweakHas(feature: "results" | "trace" | "liquidGlass") {
     const native = (globalThis as { __NEXCORD_NATIVE__?: { features?: unknown; }; }).__NEXCORD_NATIVE__;
     return Array.isArray(native?.features) && native.features.includes(feature);
 }

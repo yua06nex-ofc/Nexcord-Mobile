@@ -70,3 +70,25 @@ export function openGuild(guildId: string) {
     }
     return false;
 }
+
+/** DM の一覧（@me）を開く。開けたら true */
+export function openDirectMessages() {
+    try {
+        const r = routing();
+        if (r) {
+            r.transitionToGuild("@me");
+            navigateState.via = "transitionToGuild";
+            return true;
+        }
+        const router = find(byProps("transitionTo", "replaceWith"));
+        if (typeof router?.transitionTo === "function") {
+            router.transitionTo("/channels/@me");
+            navigateState.via = "transitionTo";
+            return true;
+        }
+        navigateState.via = "開く仕組みが見つからない";
+    } catch (err) {
+        navigateState.via = `エラー: ${String((err as Error)?.message ?? err).slice(0, 80)}`;
+    }
+    return false;
+}

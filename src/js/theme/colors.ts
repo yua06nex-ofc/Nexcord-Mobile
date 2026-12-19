@@ -159,7 +159,7 @@ export interface Palette {
 }
 
 /**
- * チャットの見た目。ガラス：半透明の入力欄とやわらかいアクセント / くっきり：アクセントを濃く /
+ * チャットの見た目。glass（Liquid Glass）：すき通った入力欄と光る縁、やわらかいアクセント / くっきり：アクセントを濃く /
  * discord：チャットの色は Discord のまま（背景の色とアクセントだけテーマにする）
  */
 export type ChatStyle = "glass" | "vivid" | "discord";
@@ -184,7 +184,7 @@ export function chatColors(base: string, accent: string, style: ChatStyle = "gla
     if (style === "discord") return Object.fromEntries(CHAT_KEYS.map(key => [key, ""])) as Record<ChatKey, string>;
     const vivid = style === "vivid";
     const lift = (amount: number) => mix(base, "white", amount);
-    // ガラス：地は明るく半透明に、縁は白っぽい細い線（すりガラスのふち）。入力中の縁はアクセントで光らせる
+    // Liquid Glass：縁は白っぽい細い線。入力中の縁はアクセントで光らせる
     const frost = mix(accent, "white", 0.78);
     const glow = mix(accent, "white", 0.25);
     const shared = {
@@ -210,14 +210,17 @@ export function chatColors(base: string, accent: string, style: ChatStyle = "gla
             reactedBorder: rgba(accent, 0.95)
         };
     }
+    // Liquid Glass 風（v0.0.43 から）：入力欄の地はほとんど透明にして、後ろのガラス（ui/ChatGlass）のぼかしを見せる。
+    // 縁は白に近い細い線、入力中はアクセントで光らせる
+    const rim = mix(frost, "white", 0.5);
     return {
         ...shared,
-        chatInput: rgba(lift(0.16), 0.58),
-        chatInputActive: rgba(lift(0.2), 0.7),
-        chatInputBorder: rgba(frost, 0.3),
-        chatInputBorderActive: rgba(glow, 0.9),
-        reaction: rgba(frost, 0.1),
-        reactionBorder: rgba(frost, 0.22),
+        chatInput: rgba(frost, 0.12),
+        chatInputActive: rgba(frost, 0.17),
+        chatInputBorder: rgba(rim, 0.26),
+        chatInputBorderActive: rgba(glow, 0.8),
+        reaction: rgba(frost, 0.12),
+        reactionBorder: rgba(rim, 0.24),
         reacted: rgba(accent, 0.26),
         reactedBorder: rgba(glow, 0.85)
     };

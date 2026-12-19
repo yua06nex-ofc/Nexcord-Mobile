@@ -9,7 +9,7 @@
 //   ・未読はサーバーごとのカードにまとめ、サーバーの絵で見分けられるようにする（# の四角を並べない）
 //   ・検索の結果は、サーバー・チャンネル・DM に分け、チャンネルにはサーバーの絵を付ける
 //   ・フォルダは、開かずに中身（サーバーの絵・未読・メンション）が分かるカードにする。自動でまとまるフォルダ
-//     （メンション・未読・よく使う・通話中・ミュート中）と、自分で作るフォルダ（名前・色・絵文字）、Discord のフォルダ
+//     （メンション・未読・よく使う・通話中・ミュート中）と、自分で作るフォルダ（名前・色・アイコン）、Discord のフォルダ
 //   ・フォルダを長押しすると「集める」になり、押したサーバーがそのフォルダに入る（もう一度押すと出る）
 // 押すとそこを開き、チャンネル・DM・サーバーの長押しでピン留めする。画面の左の端の細いつまみから開く。
 
@@ -22,7 +22,7 @@ import { COLORS, tones, withAlpha } from "../../ui/panelColors";
 import { Fragment, getReact, getReactNative, h } from "../../ui/react";
 import { showToast } from "../../ui/toast";
 import {
-    autoFolders, discordFolders, dmItems, FOLDER_COLORS, FOLDER_EMOJIS, folderContents, guildItem, mineFolderViews, type NavFolderView, type NavItem, type NavSource,
+    autoFolders, discordFolders, dmItems, FOLDER_COLORS, FOLDER_ICONS, folderContents, type FolderIcon, guildItem, mineFolderViews, type NavFolderView, type NavItem, type NavSource,
     normalize, pinnedItems, recentItems, searchSections, unreadGroups, type UnreadGroup, unreadSummary
 } from "./data";
 import { settings } from "./settings";
@@ -368,8 +368,8 @@ function FolderCard(props: FolderCardProps) {
             <Mosaic items={contents.items} size={58} color={folder.color} />
             <View style={{ flex: 1 }} />
             <View style={{ alignItems: "flex-end" }}>
-                <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: withAlpha(folder.color, 0.3), alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ fontSize: 14, color: COLORS.text, fontWeight: "800" }}>{folder.emoji}</Text>
+                <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: withAlpha(folder.color, 0.24), alignItems: "center", justifyContent: "center" }}>
+                    <Icon name={folder.icon} size={18} color={folder.color} active />
                 </View>
                 {contents.mentions ? <View style={{ marginTop: 6 }}><Badge mentions={contents.mentions} /></View> : null}
             </View>
@@ -422,7 +422,7 @@ function GatherBar(props: { folder: NavFolderView; count: number; onDone: () => 
     return (
         <View style={{ flexDirection: "row", alignItems: "center", borderRadius: 16, padding: 12, marginBottom: 12, backgroundColor: withAlpha(props.folder.color, 0.22), borderWidth: 1, borderColor: withAlpha(props.folder.color, 0.6) }}>
             <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: withAlpha(props.folder.color, 0.4), alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ fontSize: 17 }}>{props.folder.emoji}</Text>
+                <Icon name={props.folder.icon} size={20} color={COLORS.text} active />
             </View>
             <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 14.5, fontWeight: "800" }}>{`「${props.folder.name}」に集めています`}</Text>
@@ -436,13 +436,29 @@ function GatherBar(props: { folder: NavFolderView; count: number; onDone: () => 
     );
 }
 
+/** フォルダのアイコンを選ぶ升（選んでいるものは塗りの絵とフォルダの色） */
+function folderIconChoice(icon: FolderIcon, label: string, selected: boolean, color: string, onPress: () => void) {
+    const { View, Pressable } = getReactNative();
+    return h(Pressable, {
+        key: icon, onPress, hitSlop: 2, style: pressedStyle(0.9),
+        accessibilityRole: "button", accessibilityLabel: `アイコン ${label}`, accessibilityState: { selected }
+    },
+    <View style={{
+        width: 42, height: 42, borderRadius: 13, marginRight: 7, marginBottom: 7, alignItems: "center", justifyContent: "center",
+        backgroundColor: selected ? withAlpha(color, 0.26) : withAlpha(COLORS.text, 0.05),
+        borderWidth: selected ? 1.5 : 1, borderColor: selected ? withAlpha(color, 0.85) : withAlpha(COLORS.text, 0.08)
+    }}>
+        <Icon name={icon} size={22} color={selected ? color : withAlpha(COLORS.text, 0.72)} active={selected} />
+    </View>);
+}
+
 /** 2 列のカードの並び */
 function Grid(props: { children?: unknown; }) {
     const { View } = getReactNative();
     return <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>{props.children}</View>;
 }
 
-/** フォルダの中を開いた画面（自分のフォルダなら、名前・色・絵文字を変えられる） */
+/** フォルダの中を開いた画面（自分のフォルダなら、名前・色・アイコンを変えられる） */
 function FolderDetail(props: { folder: NavFolderView; src: NavSource; width: number; back: () => void; go: (item: NavItem) => void; gather: () => void; adopt: () => void; flash: (text: string) => void; }) {
     const React = getReact();
     const { View, Text, Pressable, TextInput } = getReactNative();
@@ -465,7 +481,7 @@ function FolderDetail(props: { folder: NavFolderView; src: NavSource; width: num
                 <Text style={{ color: COLORS.sel, fontSize: 14, fontWeight: "700", marginLeft: 2 }}>フォルダ</Text>)}
             <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10, marginBottom: 14 }}>
                 <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: withAlpha(folder.color, 0.3), alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ fontSize: 26, color: COLORS.text, fontWeight: "800" }}>{folder.emoji}</Text>
+                    <Icon name={folder.icon} size={30} color={folder.color} active />
                 </View>
                 <View style={{ flex: 1, marginLeft: 12 }}>
                     {mine && TextInput ? (
@@ -487,13 +503,10 @@ function FolderDetail(props: { folder: NavFolderView; src: NavSource; width: num
                         <View style={{ width: 30, height: 30, borderRadius: 15, marginRight: 9, marginBottom: 8, backgroundColor: color, borderWidth: color === folder.color ? 3 : 0, borderColor: COLORS.text }} />))}
                     </View>
                     <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 10 }}>
-                        {FOLDER_EMOJIS.map(emoji => h(Pressable, {
-                            key: emoji, onPress: () => { haptic("selection"); updateFolder(folder.id, f => ({ ...f, emoji })); },
-                            accessibilityRole: "button", accessibilityLabel: `絵文字 ${emoji}`, accessibilityState: { selected: emoji === folder.emoji }
-                        },
-                        <View style={{ width: 38, height: 38, borderRadius: 11, marginRight: 6, marginBottom: 6, alignItems: "center", justifyContent: "center", backgroundColor: emoji === folder.emoji ? withAlpha(folder.color, 0.35) : withAlpha(COLORS.text, 0.06) }}>
-                            <Text style={{ fontSize: 19 }}>{emoji}</Text>
-                        </View>))}
+                        {FOLDER_ICONS.map(([icon, label]) => folderIconChoice(icon, label, folder.icon === icon, folder.color, () => {
+                            haptic("selection");
+                            updateFolder(folder.id, f => ({ ...f, icon }));
+                        }))}
                     </View>
                 </View>
             ) : null}

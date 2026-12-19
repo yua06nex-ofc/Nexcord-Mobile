@@ -27,7 +27,7 @@ export function setChatBanner(component: (() => unknown) | undefined) {
     emit();
 }
 
-/** 入力欄の後ろに敷く部品（すりガラス）。ui/ChatGlass.tsx を ui.tsx から登録する */
+/** 入力欄の後ろに敷く部品（Liquid Glass 風のガラス）。ui/ChatGlass.tsx を ui.tsx から登録する */
 let Backdrop: (() => unknown) | undefined;
 export function setChatBackdrop(component: (() => unknown) | undefined) {
     Backdrop = component;
@@ -82,7 +82,7 @@ function labelOf(type: any): string {
     return nameOf(type) ?? (typeof type === "function" ? "無名" : String(type?.$$typeof?.description ?? typeof type));
 }
 
-/** 箱の最後にバーの枠とすりガラスの枠を足す（元の中身はそのまま 1 つ目に置くので、入力欄の部品は作り直されない） */
+/** 箱の最後にバーの枠とガラスの枠を足す（元の中身はそのまま 1 つ目に置くので、入力欄の部品は作り直されない） */
 function appendSlot(element: any, path: string[]) {
     const React = getReact();
     chatInputState.path = path.join(" › ");

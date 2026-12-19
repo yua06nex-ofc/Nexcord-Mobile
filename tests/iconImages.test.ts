@@ -11,6 +11,7 @@ import { test } from "node:test";
 
 import { absolutePath, ICON_IMAGE_ITEMS, iconSourceHash } from "../scripts/icons/items";
 import { ICON_IMAGES, ICON_SOURCE_HASH } from "../src/js/ui/iconImages";
+import { hasIconImage } from "../src/js/ui/iconImageNames";
 import { ICON_DEFS, iconImageUri } from "../src/js/ui/icons";
 
 test("アイコンの定義を変えたら、PNG を作り直してある（npx tsx scripts/icons/build.mts）", () => {
@@ -18,8 +19,9 @@ test("アイコンの定義を変えたら、PNG を作り直してある（npx 
     assert.deepEqual(Object.keys(ICON_IMAGES).sort(), ICON_IMAGE_ITEMS.map(i => i.key).sort());
 });
 
-test("どのアイコンにも PNG があり、72px の PNG になっている", () => {
-    for (const name of Object.keys(ICON_DEFS)) {
+test("どのアイコンにも PNG があり、72px の PNG になっている（フォルダの絵は除く）", () => {
+    assert.ok(!hasIconImage("folderGame") && !hasIconImage("autoMentions") && hasIconImage("tabServers") && hasIconImage("folder"));
+    for (const name of Object.keys(ICON_DEFS).filter(hasIconImage)) {
         const data = Buffer.from(ICON_IMAGES[name], "base64");
         assert.equal(data.subarray(1, 4).toString(), "PNG", name);
         assert.equal(data.readUInt32BE(16), 72, `${name} の幅`);

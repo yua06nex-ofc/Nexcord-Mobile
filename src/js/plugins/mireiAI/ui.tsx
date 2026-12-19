@@ -12,13 +12,14 @@ import { getSettings, onSettingsChange, updateSettings } from "../../api/setting
 import { haptic } from "../../native/haptics";
 import { canPickImage, canShareFile, pickImageForAI, shareFile } from "../../native/media";
 import { copyToClipboard } from "../../native/modules";
-import { panelColors } from "../../theme";
+import { panelColors, solidPalette, themeSettings } from "../../theme";
 import { useDecorLoop } from "../../ui/decor";
 import { Icon } from "../../ui/icons";
 import { COLORS, withAlpha } from "../../ui/panelColors";
 import { Fragment, getReact, getReactNative, h } from "../../ui/react";
 import { canReadChannel, currentChannel, type MireiAnswer, type MireiTask, runMirei } from "./api";
 import { ChatGlass, installChatGlass } from "../../ui/ChatGlass";
+import { LiquidGlass } from "../../ui/LiquidGlass";
 import { chatInputState, onChatInputChange, setChatBackdrop, setChatBanner } from "./chatInput";
 import { extractFiles, fileBase64, fileSize, type MireiFile } from "./files";
 import { type ChannelImage, channelImages, fetchImage, jpegDataUrl, type MireiImage } from "./images";
@@ -542,7 +543,7 @@ function emitBanner() {
 export function setMireiActive(active: boolean) {
     pluginActive = active;
     setChatBanner(active ? MireiChatBar : undefined);
-    // 入力欄の後ろのすりガラス（チャットの見た目が「ガラス」のとき。バーと同じ箱に入れる）
+    // 入力欄の後ろの Liquid Glass 風のガラス（チャットの見た目が「Liquid Glass」のとき。バーと同じ箱に入れる）
     if (active) {
         try { installChatGlass(); } catch { }
     }
@@ -574,8 +575,19 @@ const BAR_ACTIONS: { label: string; full: string; task?: MireiTask; needsChannel
     { label: "質問", full: "質問する", needsChannel: false }
 ];
 
-function BarAction(props: { label: string; full: string; onPress: () => void; disabled?: boolean; }) {
+/** チャットの見た目が Liquid Glass のときの、ガラスの色のもとにするアクセント色（そうでなければ undefined） */
+function glassAccent(): string | undefined {
+    const theme = themeSettings();
+    if (theme.preset === "discord" || theme.chatStyle !== "glass") return undefined;
+    return solidPalette()?.accent;
+}
+
+function BarAction(props: { label: string; full: string; onPress: () => void; disabled?: boolean; glass?: string; }) {
     const { Pressable, Text, View } = getReactNative();
+    // Liquid Glass のときは、すき通ったカプセル（ぼかしは入力欄の後ろのガラスに任せて、ここでは使わない）
+    const face = props.glass
+        ? { height: 26, paddingHorizontal: 11, borderRadius: 13, justifyContent: "center" }
+        : { height: 26, paddingHorizontal: 10, borderRadius: 13, justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.1), borderWidth: 1, borderColor: withAlpha(COLORS.sel, 0.24) };
     return h(Pressable, {
         onPress: props.disabled ? undefined : props.onPress,
         hitSlop: 4,
@@ -584,7 +596,8 @@ function BarAction(props: { label: string; full: string; onPress: () => void; di
         accessibilityState: { disabled: !!props.disabled },
         style: ({ pressed }: { pressed: boolean; }) => ({ marginRight: 5, opacity: props.disabled ? 0.4 : pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })
     },
-    <View style={{ height: 26, paddingHorizontal: 10, borderRadius: 13, justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.1), borderWidth: 1, borderColor: withAlpha(COLORS.sel, 0.24) }}>
+    <View style={face}>
+        {props.glass ? <LiquidGlass radius={13} accent={props.glass} variant="clear" /> : null}
         <Text style={{ color: COLORS.text, fontSize: 12.5, fontWeight: "700", letterSpacing: -0.1 }}>{props.label}</Text>
     </View>);
 }
@@ -609,6 +622,8 @@ export function MireiChatBar(props: { floating?: boolean; } = {}) {
     const { Dimensions } = getReactNative();
     // 幅の狭い iPhone（SE など）では「Mirei」の字を省き、絵だけにする
     const narrow = (Dimensions?.get?.("window")?.width ?? 390) < 380;
+    // 浮かべるバーは入力欄のガラスの外なので、ふだんの札のまま
+    const glass = floating ? undefined : glassAccent();
     return (
         <View style={{
             flexDirection: "row", alignItems: "center", height: 38, paddingLeft: 8, paddingRight: 0,
@@ -623,7 +638,10 @@ export function MireiChatBar(props: { floating?: boolean; } = {}) {
                 accessibilityLabel: "Mirei AI を開く",
                 style: ({ pressed }: { pressed: boolean; }) => ({ flexDirection: "row", alignItems: "center", opacity: pressed ? 0.6 : 1 })
             },
-            <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.14), borderWidth: 1, borderColor: withAlpha(COLORS.sel, 0.3) }}>
+            <View style={glass
+                ? { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" }
+                : { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(COLORS.sel, 0.14), borderWidth: 1, borderColor: withAlpha(COLORS.sel, 0.3) }}>
+                {glass ? <LiquidGlass radius={12} accent={glass} variant="clear" sheen={false} /> : null}
                 <Icon name="mirei" size={16} color={COLORS.sel} active />
             </View>,
             narrow ? null : <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: "800", marginLeft: 6, letterSpacing: -0.2 }}>Mirei</Text>)}
@@ -634,6 +652,7 @@ export function MireiChatBar(props: { floating?: boolean; } = {}) {
                     label: action.label,
                     full: action.full,
                     disabled: action.needsChannel && !readable,
+                    glass,
                     onPress: () => run(action.task)
                 })))}
             {h(Pressable, {

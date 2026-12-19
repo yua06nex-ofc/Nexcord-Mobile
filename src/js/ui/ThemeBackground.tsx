@@ -12,11 +12,14 @@
 //   チャットの画面などは中に不透明な層があり、全体の後ろの写真はそこで隠れるため（v0.0.36 の実機で地が黒くなった）。
 //   部品の位置を測って写真をずらし、どの画面でも画面の左上にそろえる（一覧と画面の境で写真がずれないように）。
 // 写真を暗くするのは黒い幕、ぼかしは React Native の Image の blurRadius で行う。
-// 写真の上にグラデーションを重ねるとき（Windows 版の gradientOverlay）は、幕の上にグラデーションを薄く重ねる。
+// 写真の上にグラデーションを重ねるとき（Windows 版の gradientOverlay）は、写真のすぐ上（黒い幕の下）に薄く重ねる。
+// v0.0.42 までは幕の上に重ねていたので、淡い色のグラデーション（Sakura など）では写真全体が白っぽくなり、文字が読みにくかった。
+// いちばん上には、テーマの地の色の膜（パネルの濃さ）を重ねる。Discord はグラデーション中、一覧やチャットの地を透かすので、
+// Windows 版の image.css のようにパネルの地を半透明にする代わりに、写真そのものにテーマの色をかぶせて、文字を読みやすくする。
 
 import { onSettingsChange } from "../api/settings";
 import { solidPalette, themeSettings, type ThemeSettings } from "../theme";
-import { mix } from "../theme/colors";
+import { mix, rgba } from "../theme/colors";
 import { imageActive, overlayActive } from "../theme/extras";
 import { gradientColorsFor, setPhotoStandIn } from "../theme/gradient";
 import { imageUri } from "../native/media";
@@ -29,6 +32,15 @@ const FILL = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
 /** 写真の下の地の色（写真を読み込むまでと、写真の外側） */
 function backdropColor() {
     return mix(solidPalette()?.bg2 ?? "#1a1a1e", "black", 0.4);
+}
+
+/** パネルの濃さが 100% のときの、テーマの地の色の膜の濃さ */
+export const PANEL_VEIL_MAX = 0.45;
+
+/** 写真のいちばん上にかぶせる、テーマの地の色の膜（パネルの濃さ 0〜100% で、透明〜PANEL_VEIL_MAX） */
+export function panelVeil(panelOpacity: number, base: string | undefined) {
+    const layer = Math.min(1, Math.max(0, (Number.isFinite(panelOpacity) ? panelOpacity : 0) / 100));
+    return rgba(base ?? "#000000", Math.round(PANEL_VEIL_MAX * layer * 1000) / 1000);
 }
 
 /** 写真と、その上の幕と、重ねるグラデーション（animated を渡すと、写真をその中に入れる） */
@@ -45,12 +57,13 @@ export function PhotoLayers(props: { theme: ThemeSettings; uri: string; wrapImag
     return (
         <View pointerEvents="none" style={{ ...FILL, backgroundColor: backdropColor() }}>
             {props.wrapImage ? props.wrapImage(image) : image}
-            <View style={{ ...FILL, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
             {overlayActive(theme) ? (
                 <View style={{ ...FILL, opacity: Math.min(0.8, theme.gradientOverlay / 100) }}>
                     <GradientFill colors={gradientColorsFor(theme)} angle={theme.gradientAngle} />
                 </View>
             ) : null}
+            <View style={{ ...FILL, backgroundColor: `rgba(0, 0, 0, ${Math.min(0.9, Math.max(0, theme.dim / 100))})` }} />
+            <View style={{ ...FILL, backgroundColor: panelVeil(theme.panelOpacity, solidPalette()?.bg0) }} />
         </View>
     );
 }
