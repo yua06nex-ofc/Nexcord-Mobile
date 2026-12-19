@@ -6,7 +6,7 @@
 
 // 起動アニメーション。Windows 版（src/nexcord/startup）と同じ流れにする。
 //   intro を 1 回 → 準備ができるまで loop → 準備ができたら今の loop を見届けてフェードアウト
-// 動画は Nexcord の assets/animations/mobile（縦長 1080x1920、音声なし）。
+// 動画は Nexcord の assets/animations/mobile（縦長 1080x2340、音声なし。Nexcord-Axiethic-Startup の Nexcord-Mobile から切り出し）。
 // Discord の画面とは別の UIWindow に出すので、React Native には一切触れない。
 // タップで飛ばせる。「視差効果を減らす」がオンのときと、設定でオフにしたときは出さない。
 
@@ -47,8 +47,8 @@ static NSString *StageText(NSString *stage) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // 動画の 1 コマ目に近い色。動画の端と背景の境目が見えないようにする（Windows 版の startup.css と同じ）
-    self.view.backgroundColor = [UIColor colorWithRed:0x09 / 255.0 green:0x12 / 255.0 blue:0x30 / 255.0 alpha:1];
+    // 動画の 1 コマ目の端の色。動画の端と背景の境目が見えないようにする
+    self.view.backgroundColor = [UIColor colorWithRed:0x08 / 255.0 green:0x0f / 255.0 blue:0x26 / 255.0 alpha:1];
 
     self.player = [AVQueuePlayer queuePlayerWithItems:@[]];
     self.player.muted = YES;
@@ -79,9 +79,11 @@ static NSString *StageText(NSString *stage) {
     [super viewDidLayoutSubviews];
     CGRect bounds = self.view.bounds;
     self.playerLayer.frame = bounds;
-    CGFloat bottom = MAX(64, bounds.size.height * 0.11) + self.view.safeAreaInsets.bottom * 0.5;
-    self.stageLabel.frame = CGRectMake(16, bounds.size.height - bottom - 24, bounds.size.width - 32, 24);
-    [self.view viewWithTag:1].frame = CGRectMake(16, bounds.size.height - bottom + 6, bounds.size.width - 32, 18);
+    // 動画の下のほう（高さの 85% から下）には、Axiethic・NEX のロゴと著作権の表示がある。
+    // 文字はその上の、波だけが流れているところ（高さの 74% あたり）に置いて、重ならないようにする
+    CGFloat top = bounds.size.height * 0.74;
+    self.stageLabel.frame = CGRectMake(16, top, bounds.size.width - 32, 24);
+    [self.view viewWithTag:1].frame = CGRectMake(16, top + 28, bounds.size.width - 32, 18);
 }
 
 - (void)startWithIntro:(NSURL *)intro loop:(NSURL *)loop {
