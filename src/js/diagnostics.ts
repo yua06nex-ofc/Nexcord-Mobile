@@ -18,6 +18,7 @@ import { isRunning } from "./api/plugins";
 import { plugins } from "./plugins";
 import { chatInputState } from "./plugins/mireiAI/chatInput";
 import { chatLayoutReport } from "./ui/chatLayout";
+import { pcSyncReport } from "./plugins/pcSync";
 import { notifyState } from "./plugins/nexcordNotifyRules";
 import { liteState } from "./plugins/nexcordLite";
 import { navigatorReport } from "./plugins/nexcordNavigator";
@@ -152,6 +153,7 @@ export function collectDiagnostics(native: { tweakVersion?: string; loadPath?: s
     if (isRunning("NexcordNoPromos")) add("宣伝消し", `${noPromosState.status}（一覧 ${noPromosState.names}・手を入れた ${noPromosState.patched.join(", ") || "なし"}・隠した ${noPromosState.hidden.join(", ") || "なし"}）`);
     if (isRunning("NexcordLite")) add("軽量モード", `${liteState.status}（電池 ${liteState.power}・書き換えの上限 ${liteState.frameCap}・返した回数 ${liteState.trims}・${liteState.last}・戻した設定 ${liteState.restored}）`);
     if (isRunning("NexcordTabBar")) add("タブバー", tabBarReport());
+    if (isRunning("NexcordPcSync")) add("PC と同期", pcSyncReport());
     if (isRunning("NexcordNavigator")) {
         const nav = navigatorReport();
         add("整理パネル", `開いた ${nav.opened} 回・移った ${nav.jumps} 回・移れなかった ${nav.failed} 回・移り方 ${nav.navigate}・ないストア ${nav.stores}・ホーム画面のメニュー ${nav.shortcuts}・最近 ${nav.recents} 件`);

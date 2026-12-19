@@ -13,7 +13,7 @@ export interface Shelf { id: string; title: string; note: string; plugins: reado
 
 /** Windows 版のストアと同じ棚（並びも同じ） */
 export const SHELVES: readonly Shelf[] = [
-    { id: "nexcord", title: "Nexcord オリジナル", note: "Nexcord のために作った機能です。", plugins: ["MireiAI", "NexcordTheme", "NexcordShield", "NexcordLite", "NexcordNoPromos", "NexcordNavigator", "NexcordProfiles", "NexcordNotifyRules", "NexcordHub"] },
+    { id: "nexcord", title: "Nexcord オリジナル", note: "Nexcord のために作った機能です。", plugins: ["MireiAI", "NexcordTheme", "NexcordShield", "NexcordLite", "NexcordNoPromos", "NexcordNavigator", "NexcordProfiles", "NexcordPcSync", "NexcordNotifyRules", "NexcordHub"] },
     { id: "daily", title: "毎日の便利機能", note: "チャットや通話がちょっと楽になります。", plugins: ["MessageClickActions", "BetterFolders", "PinDMs", "Translate", "ImageZoom", "ReverseImageSearch", "CallTimer", "QuickReply", "KeywordNotify", "Timezones", "VolumeBooster", "FileUpload"] },
     { id: "looks", title: "見た目", note: "画面を見やすく、好みの見た目にします。", plugins: ["RoleColorEverywhere", "BetterRoleDot", "ShowMeYourName", "PlatformIndicators", "TypingIndicator", "WhoReacted", "Declutter", "FixImagesQuality"] },
     { id: "privacy", title: "プライバシー", note: "送る情報を減らして、余計な表示を消します。", plugins: ["ClearURLs", "AnonymiseFileNames", "NoNitroUpsell"] },

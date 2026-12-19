@@ -18,6 +18,7 @@ import NexcordNoPromos from "./nexcordNoPromos";
 import NexcordNavigator from "./nexcordNavigator";
 import NexcordNotifyRules from "./nexcordNotifyRules";
 import NexcordProfiles from "./nexcordProfiles";
+import NexcordPcSync from "./pcSync";
 import NexcordShield from "./nexcordShield";
 import NexcordTabBar from "./nexcordTabBar";
 import NoNitroUpsell from "./noNitroUpsell";
@@ -44,6 +45,7 @@ export const plugins: PluginDef[] = [
     NexcordNavigator,
     NexcordNotifyRules,
     NexcordProfiles,
+    NexcordPcSync,
     AnonymiseFileNames,
     BetterSessions,
     CallTimer,
