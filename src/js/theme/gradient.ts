@@ -27,6 +27,7 @@ import { log } from "../logger";
 import { byProps, isProxyLike, nameOf, waitFor, waitForFilePath } from "../metro";
 import { onModuleInitialized, tracked } from "../metro/hook";
 import { getReact, getReactNative, h } from "../ui/react";
+import { wrapExports } from "../ui/wrapPart";
 import { GRADIENT_PRESETS, type GradientPresetName, isHexColor, mix, parseColor as parseCssColor, PRESETS, type PresetName, toHex } from "./colors";
 
 const CONSTANTS_PATH = "modules/client_themes/ClientThemesConstants.tsx";
@@ -75,6 +76,9 @@ export const gradientState = {
     photoHits: {} as Record<string, number>,
     /** 写真のとき：地を描く部品の、元の形（部品ごとに最初の 1 回） */
     photoShapes: [] as string[],
+    /** サーバーの一覧の地をグラデーションにした回数と、列のいちばん外の形 */
+    railFades: 0,
+    railShape: "",
     /** 写真のとき：グラデーションを描く土台の部品（LinearGradient）と、写真にした回数・テーマの色ではないので残した回数 */
     linearParts: [] as string[],
     linearHits: 0,
@@ -489,6 +493,7 @@ export function gradientReport() {
         lines.push(`  写真：写真を描く部品 ${gradientState.photoParts.join(", ") || "まだ見つからない"} / 写真で描いた ${gradientState.photoRenders} 回（${hits || "まだ"}）${PhotoStandIn ? "" : "（写真の部品が未登録なので透明）"}`);
         lines.push(`  写真：グラデーションの土台 ${gradientState.linearParts.join(", ") || "まだ見つからない"} / 写真にした ${gradientState.linearHits} 回・テーマの色ではないので残した ${gradientState.linearKept} 回${gradientState.linearKeptSamples.length ? `（${gradientState.linearKeptSamples.join(" / ")}）` : ""}`);
         if (gradientState.photoShapes.length) lines.push(`  写真：地を描く部品の形 ${gradientState.photoShapes.join(" / ")}`);
+        lines.push(`  写真：サーバーの一覧 グラデーションにした ${gradientState.railFades} 回・形 ${gradientState.railShape || "まだ描いていない"}`);
         lines.push(`  写真：メッセージの一覧の後ろ ${gradientState.behindParts.join(", ") || "まだ見つからない"} / 元の形 ${gradientState.behindShapes.join(" / ") || "まだ描いていない"}`);
         lines.push(`  写真：ネイティブの部品の地 ${nativeGroundReport()}`);
         lines.push(`  写真：地の色の板 ${gradientState.plateHooks.join(", ") || "包めていない"} / 透かした ${gradientState.plates} 回（地の色 ${[...groundSet() ?? []].join(", ") || "まだ分からない"}）`);
@@ -797,38 +802,24 @@ const PHOTO_BACKGROUND_PATHS = [
     "modules/voice_panel/native/VoicePanelContainer.tsx",
     "modules/main_tabs_v2/native/panels/ThemedHeaderBackgroundGradient.tsx",
     "modules/chat_input/native/ChatInputScrimGradient.tsx",
-    // 浮いている入力欄の箱。写真のとき、入力欄の下半分から下（Mirei のバーのところまで）が紫の不透明な帯になり、
-    // その下にまた写真が見えて段になっていた（v0.0.47 の実機）。箱の中のいちばん下に写真を敷く
-    "modules/chat_input/native/FloatingChatInputContainer.tsx",
+    // 下の帯（タブバー）の後ろの影。写真のとき、帯の下半分から画面の下までが紫の帯になっていた（v0.0.48 の実機）
+    "modules/main_tabs_v2/native/you_bar/YouBarFloatingShade.tsx",
     // DM の「手を振る」のスタンプ。v0.0.45 で地の色の板を透かしたが、v0.0.47 の実機でもスタンプの後ろが紫の地のままだった。
     // 部品の中のいちばん下に写真を敷く
-    "modules/messages/native/DMMessageStickerGreeting.tsx"
+    "modules/messages/native/DMMessageStickerGreeting.tsx",
+    // サーバーの名前・検索の見出し。透けて、後ろのチャンネルの一覧が見出しの文字と重なっていた（v0.0.48 の実機）
+    "modules/channel_list_v2/native/RedesignGuildHeader.tsx"
 ];
+/** サーバーの一覧（左の列）。写真のとき、黒い不透明な地が写真とくっきり分かれていたので、横のグラデーションにする */
+const RAIL_PATHS = ["modules/guilds_bar/native/GuildsBar.tsx"];
+/** 列の地の濃さ（左の端 → 右の端）。右の端は、となりの一覧の地の濃さに近づける */
+export const RAIL_FADE = [0.62, 0.55, 0.48, 0.42, 0.37, 0.33];
 /**
- * 写真だけにする部品（元の絵は描かない）。入力欄の後ろのぼかしの層は、写真の上にグラデーションを重ねて
- * 不透明な帯になっていたので、写真のときは同じ場所に画面にそろえた写真だけを描く
+ * 写真のときは何も描かない部品（入力欄の後ろの影・タブバーの後ろの影）。影はグラデーションの地の色で
+ * 塗られて紫の帯になっていた（v0.0.47 の実機）。v0.0.48 では代わりに写真を貼ったが、貼った写真の端が
+ * メッセージの上に段になって見えた（v0.0.48 の実機）。写真を足さず、何も描かずに後ろの写真をそのまま見せる
  */
-const PHOTO_ONLY = /ChatInputScrimGradient/;
-/**
- * 写真を敷くのは、箱がこの高さまでのときだけにする部品。入力欄の箱が、思ったより大きい（メッセージの一覧まで
- * 含む）版だと、写真で一覧が隠れてしまうため
- */
-const LIMITED = /FloatingChatInputContainer/;
-export const MAX_INPUT_PHOTO_HEIGHT = 320;
-
-/** 箱の高さを測り、低い箱のときだけ写真を描く */
-function LimitedPhoto() {
-    const React = getReact();
-    const { View } = getReactNative();
-    const [height, setHeight] = React.useState(0);
-    if (!View || !PhotoStandIn) return null;
-    const onLayout = (event: any) => {
-        const next = Math.round(event?.nativeEvent?.layout?.height ?? 0);
-        if (next !== height) setHeight(next);
-    };
-    const show = height > 0 && height <= MAX_INPUT_PHOTO_HEIGHT;
-    return h(View, { pointerEvents: "none", onLayout, style: FILL_STYLE }, show ? h(PhotoStandIn, null) : null);
-}
+const PHOTO_ONLY = /ChatInputScrimGradient|YouBarFloatingShade/;
 const OVERRIDES_PATH = "modules/client_themes/native/ClientThemesOverrides.tsx";
 const OVERRIDE_HOOKS = ["useGradientBottom", "useGradientTop", "useGradientMidpoint"];
 const REACT_MEMO = Symbol.for("react.memo");
@@ -919,33 +910,70 @@ function flattenStyle(style: unknown): Record<string, any> {
 }
 
 /** 地を描く部品の描いたものの、いちばん下に写真を敷く（ネイティブの箱なら地の色も透かす） */
-export function underlayPhoto(rendered: unknown, limited = false): unknown {
-    if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
-    const React = getReact();
-    if (typeof React.cloneElement !== "function") return rendered;
-    const photo = limited ? h(LimitedPhoto, { key: "nexcord-photo" }) : h(PhotoStandIn, { key: "nexcord-photo" });
-    const type = rendered.type;
-    if (type === REACT_FRAGMENT) return React.cloneElement(rendered, undefined, photo, rendered.props.children);
-    const name = typeLabel(type);
-    const hostLike = typeof type === "string" || /View/.test(name);
-    // 高さを測って決める箱は、地の色は残す（写真を描かない大きな箱のときに、元のままにするため）
-    const props = hostLike && !limited ? { style: [rendered.props.style, { backgroundColor: "transparent" }] } : undefined;
-    return React.cloneElement(rendered, props, photo, rendered.props.children);
-}
-
-/** 描いたものと同じ場所・大きさに、写真だけを描く（元の中身と地の色は描かない） */
-export function photoOnly(rendered: unknown): unknown {
+export function underlayPhoto(rendered: unknown): unknown {
     if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
     const React = getReact();
     if (typeof React.cloneElement !== "function") return rendered;
     const photo = h(PhotoStandIn, { key: "nexcord-photo" });
     const type = rendered.type;
-    const hostLike = typeof type === "string" || /View/.test(typeLabel(type));
-    const style = [rendered.props.style, { backgroundColor: "transparent", overflow: "hidden" }];
-    if (hostLike) return React.cloneElement(rendered, { style, pointerEvents: "none" }, photo);
-    // グラデーションの部品そのもの（LinearGradient など）なら、同じ形の箱に置き換える
+    if (type === REACT_FRAGMENT) return React.cloneElement(rendered, undefined, photo, rendered.props.children);
+    const name = typeLabel(type);
+    const hostLike = typeof type === "string" || /View/.test(name);
+    const props = hostLike ? { style: [rendered.props.style, { backgroundColor: "transparent" }] } : undefined;
+    return React.cloneElement(rendered, props, photo, rendered.props.children);
+}
+
+/** 写真のとき、影の部品を何も描かない（後ろの写真をそのまま見せる） */
+export function photoOnly(rendered: unknown): unknown {
+    if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
+    return null;
+}
+
+/** 地の色を、左から右へ薄くなるグラデーションにする（細い縦の帯を並べて描く） */
+export function railFadeColors(base: string): string[] {
+    const c = readColor(base);
+    if (!c) return [];
+    const rgb = `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, `;
+    return RAIL_FADE.map(a => `${rgb}${a})`);
+}
+
+function RailFade(props: { colors: string[]; }) {
     const { View } = getReactNative();
-    return View ? h(View, { key: rendered.key ?? undefined, style, pointerEvents: "none" }, photo) : rendered;
+    if (!View) return null;
+    return h(View, { pointerEvents: "none", style: { ...FILL_STYLE, flexDirection: "row" } },
+        ...props.colors.map((color, i) => h(View, { key: `f${i}`, style: { flex: 1, backgroundColor: color } })));
+}
+
+/** 列のいちばん外の箱が不透明な地なら、地を透かして、横のグラデーションを敷く */
+export function fadeRail(rendered: unknown): unknown {
+    if (!isElementLike(rendered)) return rendered;
+    const React = getReact();
+    if (typeof React.cloneElement !== "function") return rendered;
+    const hostLike = typeof rendered.type === "string" || /View/.test(typeLabel(rendered.type));
+    if (!hostLike) return rendered;
+    const style = flattenStyle(rendered.props.style);
+    if (!opaqueBackground(style)) return rendered;
+    const colors = railFadeColors(String(style.backgroundColor));
+    if (!colors.length) return rendered;
+    gradientState.railFades++;
+    return React.cloneElement(rendered, { style: [rendered.props.style, { backgroundColor: "transparent" }] }, h(RailFade, { key: "nexcord-rail", colors }), rendered.props.children);
+}
+
+function watchRailPart(path: string) {
+    const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
+    waitForFilePath(path, exports => {
+        if (!isObject(exports) || isProxyLike(exports)) return;
+        try {
+            const done = wrapExports(exports, /GuildsBar$/, out => {
+                if (!photoMode) return out;
+                if (!gradientState.railShape) gradientState.railShape = describeRendered(out).slice(0, 200);
+                return fadeRail(out);
+            });
+            gradientState.photoParts.push(done.length ? `${short.split("/").pop()}（列のグラデーション）` : `${short}（包めない）`);
+        } catch (err) {
+            log("warn", "サーバーの一覧の地を変えられませんでした", err);
+        }
+    });
 }
 
 function watchBackgroundPart(path: string) {
@@ -978,7 +1006,7 @@ function underlayComponent(holder: Record<string, any>, key: string, label: stri
                 try { gradientState.photoShapes.push(`${label}: ${describeRendered(out)}`.slice(0, 220)); } catch { }
             }
             countHit(label);
-            try { return PHOTO_ONLY.test(label) ? photoOnly(out) : underlayPhoto(out, LIMITED.test(label)); } catch { return out; }
+            try { return PHOTO_ONLY.test(label) ? photoOnly(out) : underlayPhoto(out); } catch { return out; }
         });
         gradientState.photoParts.push(label);
         return true;
@@ -1452,6 +1480,7 @@ function watchThemedGradients() {
     // ループの中の関数が同じ path を見ないように（Hermes 向けの変換で、ループの変数がまとめられることがある）、関数に分ける
     for (const path of THEMED_GRADIENT_PATHS) watchThemedGradientPath(path);
     for (const path of PHOTO_BACKGROUND_PATHS) watchBackgroundPart(path);
+    for (const path of RAIL_PATHS) watchRailPart(path);
     for (const path of PHOTO_BEHIND_PATHS) watchBehindPart(path);
     for (const [path, label] of NATIVE_GROUND_PARTS) watchNativeGround(path, label);
     try { watchGroundPlates(); } catch (err) { log("warn", "地の色の板を透かす仕組みを入れられませんでした", err); }
