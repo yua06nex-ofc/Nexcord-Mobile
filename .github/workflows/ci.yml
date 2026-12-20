@@ -67,6 +67,16 @@ jobs:
           test -x "$gnubin/make" || { echo "GNU make がありません" >&2; exit 1; }
           echo "$gnubin" >> "$GITHUB_PATH"
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+      - name: 起動画面を組み立てる
+        # 失敗しても、ほかの部品は作る（起動画面が Discord のままになるだけ）
+        run: |
+          if xcrun ibtool --errors --warnings --output-format human-readable-text \
+              --compile tweak/Resources/launch/NexcordLaunch.storyboardc tweak/Launch/NexcordLaunch.storyboard; then
+            ls -l tweak/Resources/launch tweak/Resources/launch/NexcordLaunch.storyboardc
+          else
+            echo "::warning::起動画面を組み立てられませんでした。起動画面は Discord のままになります"
+            rm -rf tweak/Resources/launch/NexcordLaunch.storyboardc
+          fi
       - name: ビルド
         working-directory: tweak
         run: make package FINALPACKAGE=1

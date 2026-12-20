@@ -95,3 +95,27 @@ test("バーの下の隙間を測って下げる（キーボードが出てい�
     assert.equal(measuredDrop(MAX_MEASURED_DROP + BOTTOM_KEEP, false), MAX_MEASURED_DROP);
     assert.equal(measuredDrop(2, false), 0);
 });
+
+test("端末の種類・アプリ・日時をふだんの言葉で出し、いまの端末を先に並べる", async () => {
+    const { clientLabel, deviceLabel, formatSessionDate, relativeTime, sortSessions } = await import("../src/js/plugins/betterSessions/sessions");
+    assert.equal(deviceLabel({ os: "iOS", platform: "Discord iOS" }), "iPhone");
+    assert.equal(deviceLabel({ os: "Windows", platform: "Discord Client" }), "Windows の PC");
+    assert.equal(clientLabel("Discord Client"), "Discord アプリ（PC）");
+    assert.equal(clientLabel("Chrome"), "Chrome（ブラウザ）");
+    assert.equal(formatSessionDate(new Date(2026, 11, 20, 8, 54)), "2026年12月20日 8:54");
+    const now = new Date(2026, 11, 20, 9, 0).getTime();
+    assert.equal(relativeTime(new Date(2026, 11, 20, 8, 54), now), "6 分前");
+    assert.equal(relativeTime(new Date(2026, 11, 18, 9, 0), now), "2 日前");
+    const make = (id: string, t: Date) => ({ id_hash: id, approx_last_used_time: t, client_info: { os: "iOS", platform: "Discord iOS", location: "Japan" } });
+    const list = [make("a", new Date(2026, 11, 17)), make("b", new Date(2026, 11, 20)), make("c", new Date(2026, 11, 19))];
+    assert.deepEqual(sortSessions(list).map(s => s.id_hash), ["b", "c", "a"]);
+    assert.deepEqual(sortSessions(list, "a").map(s => s.id_hash), ["a", "b", "c"]);
+});
+
+test("サーバーの一覧の地を、左から右へ薄くなる色にする", async () => {
+    const { railFadeColors, RAIL_FADE } = await import("../src/js/theme/gradient");
+    const colors = railFadeColors("#000000");
+    assert.equal(colors.length, RAIL_FADE.length);
+    assert.equal(colors[0], `rgba(0, 0, 0, ${RAIL_FADE[0]})`);
+    assert.deepEqual(railFadeColors("どれでもない"), []);
+});

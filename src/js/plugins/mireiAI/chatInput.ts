@@ -39,7 +39,7 @@ export function setChatBackdrop(component: (() => unknown) | undefined) {
  * バーをその余白の中へ下げる。ホームバーの線と重ならないよう、下に BOTTOM_KEEP だけ残す。
  * キーボードを開いているときは、Discord が余白をなくすので、ここも 0 になる
  */
-export const BOTTOM_KEEP = 4;
+export const BOTTOM_KEEP = 6;
 export function bannerDrop(paddingBottom: unknown) {
     const pad = typeof paddingBottom === "number" && Number.isFinite(paddingBottom) ? paddingBottom : 0;
     // キーボードを開いているときは、余白が小さい（ホームバーの分がない）ので下げない
@@ -49,7 +49,7 @@ export function bannerDrop(paddingBottom: unknown) {
 const MIN_HOME_PAD = 12;
 
 /** 測って下げるときの上限（ホームバーの分より大きくは下げない） */
-export const MAX_MEASURED_DROP = 40;
+export const MAX_MEASURED_DROP = 30;
 /**
  * 余白が分からない版で、バーの下から画面の下までの間（gap）から下げる量を決める。
  * v0.0.47 の実機では、バーの下に写真の見える 28 ほどの隙間が残っていた。キーボードが出ているときは下げない
@@ -68,11 +68,14 @@ function BannerSlot(props: { drop?: number; }) {
     React.useEffect(() => onChatInputChange(rerender), []);
     const measured = useMeasuredDrop(!(props.drop ?? 0));
     if (!Banner) return null;
-    const drop = props.drop || measured.drop;
     const inner = h(getBoundary(), null, h(Banner, null));
     if (!View) return inner;
-    // 測るための箱はずらさない（ずらした分を測りに含めないように）。中身だけを下げる
-    return h(View, { ref: measured.ref, onLayout: measured.measure, collapsable: false }, drop > 0 ? h(View, { style: { marginBottom: -drop } }, inner) : inner);
+    if (props.drop) return h(View, { style: { marginBottom: -props.drop } }, inner);
+    // 測った分は、形を変えずに（transform で）見た目だけ下げる。v0.0.48 では marginBottom で下げたため、
+    // 下げると測る箱も縮んで隙間が大きく測れ、さらに下げる…をくり返して、バーが画面の下に隠れた
+    const drop = measured.drop;
+    return h(View, { ref: measured.ref, onLayout: measured.measure, collapsable: false },
+        h(View, { style: drop > 0 ? { transform: [{ translateY: drop }] } : undefined }, inner));
 }
 
 /** バーの枠の位置を測り、画面の下との隙間の分だけ下げる量を返す（enabled のときだけ） */

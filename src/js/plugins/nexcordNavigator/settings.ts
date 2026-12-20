@@ -13,8 +13,9 @@ export const settings = definePluginSettings({
     showHandle: {
         type: "boolean",
         label: "画面の左の端に、整理パネルのつまみを出す",
-        description: "押すか右へはらうと開きます。3 本の指で長押しして出るメニューと、ホーム画面の Discord のアイコンの長押しからも開けます",
-        default: true
+        description: "押すか右へはらうと開きます。オフでも、下のタブバーの「整理」、3 本の指で長押しして出るメニュー、ホーム画面の Discord のアイコンの長押しから開けます",
+        // タブバーに「整理」ができたので、初めはつまみを出さない（v0.0.48 の実機で、左の端のつまみが邪魔だった）
+        default: false
     },
     quickActions: {
         type: "boolean",

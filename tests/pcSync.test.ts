@@ -88,3 +88,25 @@ test("PC でログイン：正しい形なら token を返し、形・版・古�
 test("PC でログイン：受け取り先", () => {
     assert.equal(loginUrl("192.168.1.20", "0".repeat(32)), `http://192.168.1.20:47811/nexcord/phone-sync/v1/${"0".repeat(32)}/login`);
 });
+
+test("Nexcord のログイン画面：Discord の答えを読み分ける", async () => {
+    const { readLoginAnswer, normalizeMfaCode } = await import("../src/js/plugins/pcSync/loginFlow");
+    const token = ["a".repeat(24), "b".repeat(6), "c".repeat(38)].join(".");
+    assert.deepEqual(readLoginAnswer({ token }), { kind: "token", token });
+    const mfa = readLoginAnswer({ mfa: true, ticket: "t1", totp: true, sms: false, backup: true, webauthn: "{}" });
+    assert.equal(mfa.kind, "mfa");
+    if (mfa.kind === "mfa") {
+        assert.deepEqual(mfa.methods, ["totp", "backup"]);
+        assert.equal(mfa.passkey, true);
+    }
+    assert.equal(readLoginAnswer({ captcha_key: ["captcha-required"], captcha_sitekey: "x" }, 400).kind, "captcha");
+    const wrong = readLoginAnswer({ code: 50035, errors: { login: { _errors: [{ code: "INVALID_LOGIN" }] } } }, 400);
+    assert.equal(wrong.kind, "error");
+    if (wrong.kind === "error") assert.match(wrong.message, /パスワードが違います/);
+    const badCode = readLoginAnswer({ code: 60008, message: "Invalid two-factor code" }, 400);
+    if (badCode.kind === "error") assert.match(badCode.message, /コードが違います/);
+    assert.equal(normalizeMfaCode("totp", "123 456"), "123456");
+    assert.equal(normalizeMfaCode("totp", "12345"), "");
+    assert.equal(normalizeMfaCode("backup", "ABCD-1234"), "abcd1234");
+    assert.equal(normalizeMfaCode("backup", "abc"), "");
+});

@@ -241,18 +241,33 @@ function noteShape(label: string, out: unknown) {
 /** 帯の角の丸み（元の箱に丸みがなければ、v0.0.42 の実機の帯に近い丸み） */
 const BAR_RADIUS = 24;
 
-/** 帯の地のガラス。本物のガラスでないときは、半透明の地を敷いて文字を読みやすくする（Discord のぼかしの部品は、黒や白で塗られた） */
+/**
+ * 帯の地のガラス。本物の Liquid Glass でも、写真の上ではほとんど見えず、帯の形が分からなかった（v0.0.48 の実機の DM の画面）。
+ * いつも色の付いた地を敷き、細い光る縁と影を付けて、どの画面でも同じ形の帯に見せる
+ */
 function BarGlass(props: { radius: number; }) {
     const { View } = getReactNative();
     const accent = accentColor();
     const native = nativeGlassKind();
     const base = panelColors().base ?? "#1e1f22";
+    const fill = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: props.radius };
     return (
-        <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: props.radius, overflow: "hidden" }}>
-            {native === "liquid" ? null : <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: withAlpha(base, 0.62) }} />}
-            <LiquidGlass radius={props.radius} accent={accent} variant="regular" />
+        <View pointerEvents="none" style={{ ...fill, shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } }}>
+            <View style={{ ...fill, overflow: "hidden" }}>
+                <View style={{ ...fill, backgroundColor: withAlpha(base, native === "liquid" ? 0.5 : 0.74) }} />
+                <LiquidGlass radius={props.radius} accent={accent} variant="regular" />
+            </View>
+            <View style={{ ...fill, borderWidth: 1, borderColor: withAlpha("#ffffff", 0.14) }} />
         </View>
     );
+}
+
+/** アバターは帯より大きくはみ出していたので、帯の高さに収まる大きさにする */
+const AVATAR_SCALE = 0.8;
+function fitAvatar(out: unknown) {
+    const { View } = getReactNative();
+    if (out == null || !View) return out;
+    return h(View, { style: { transform: [{ scale: AVATAR_SCALE }] } }, out as any);
 }
 
 /** 帯の地を Liquid Glass にする。元の箱（View）の形はそのまま使い、中身と地の色だけ差し替える */
@@ -296,6 +311,9 @@ function watchParts() {
     watchPart("YouBarNameplate", /^YouBarNameplate$/, () => null);
     watchPart("YouBarNotificationsButton", /^YouBarNotificationsButton$/, out => h(getBoundary(), null, h(BellLook, { original: out })));
     watchPart("YouBarBackground", /^YouBarBackground$/, out => settings.store.glassBar === false ? out : glassBackground(out));
+    watchPart("YouBarAvatar", /^YouBarAvatar$/, out => fitAvatar(out));
+    // 診断用：帯のいちばん外の形（変えない）
+    watchPart("YouBar", /^YouBar$/, out => out);
 }
 
 export default definePlugin({

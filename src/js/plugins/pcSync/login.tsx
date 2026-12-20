@@ -17,6 +17,7 @@ import { COLORS } from "../../ui/panelColors";
 import { getReact, getReactNative, h } from "../../ui/react";
 import { decrypt } from "../nexcordProfiles/crypto";
 import { formatCode, keyIdFor, normalizeCode, parseLoginPayload } from "./keys";
+import { NexcordLoginScreen } from "./nexcordLogin";
 import { candidates, findPc, getText, loginUrl, ownAddress } from "./net";
 
 export interface LoginStore {
@@ -143,12 +144,13 @@ function LoginSheet(props: { onClose: () => void; }) {
                 button(busy ? "受け取っています…" : "受け取ってログイン", go, true, busy))));
 }
 
-/** ログインしていないときだけ、画面の上に「PC でログイン」を出す */
+/** ログインしていないときだけ、画面の上に「Nexcord でログイン」を出す（押すと Nexcord のログイン画面。そこから「PC でログイン」も開ける） */
 export function PcLoginLayer() {
     const React = getReact();
     const { View, Text, Pressable, Modal } = getReactNative();
     const [loggedIn, setLoggedIn] = React.useState(isLoggedIn);
     const [open, setOpen] = React.useState(false);
+    const [screen, setScreen] = React.useState(false);
 
     React.useEffect(() => {
         const update = () => setLoggedIn(isLoggedIn());
@@ -162,12 +164,14 @@ export function PcLoginLayer() {
     if (loggedIn) return null;
     return h(View, { pointerEvents: "box-none", style: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } },
         h(Pressable, {
-            onPress: () => setOpen(true),
+            onPress: () => setScreen(true),
             accessibilityRole: "button",
-            accessibilityLabel: "PC でログイン",
+            accessibilityLabel: "Nexcord でログイン",
             style: { position: "absolute", top: 58, alignSelf: "center" }
         }, h(View, { style: { flexDirection: "row", alignItems: "center", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9, backgroundColor: COLORS.accent } },
-            h(Text, { style: { color: "#ffffff", fontSize: 14, fontWeight: "800" } }, "PC でログイン"))),
+            h(Text, { style: { color: "#ffffff", fontSize: 14, fontWeight: "800" } }, "Nexcord でログイン"))),
+        h(Modal, { visible: screen, animationType: "slide", presentationStyle: "fullScreen", onRequestClose: () => setScreen(false) },
+            screen ? h(NexcordLoginScreen, { onClose: () => setScreen(false), onPcLogin: () => { setScreen(false); setTimeout(() => setOpen(true), 450); } }) : null),
         h(Modal, { visible: open, transparent: true, animationType: "fade", onRequestClose: () => setOpen(false) },
             open ? h(LoginSheet, { onClose: () => setOpen(false) }) : null));
 }

@@ -161,6 +161,8 @@ export function buildIpa(ipa: Uint8Array, options: BuildOptions): Uint8Array {
         delete info["CFBundleIcons~ipad"];
         delete info.CFBundleIconName;
     }
+    // 5. 起動画面（Discord のロゴ）を、Nexcord の起動画面（起動の動画の最初のコマ）にする
+    if (installLaunchScreen(files, appDir, options.resources)) info.UILaunchStoryboardName = LAUNCH_NAME;
     files[appDir + "Info.plist"] = writePlist(info);
 
     // 古い署名は SideStore が付け直す
@@ -173,6 +175,25 @@ export function buildIpa(ipa: Uint8Array, options: BuildOptions): Uint8Array {
         zippable[name] = [data, { level: 1 }];
     }
     return zipSync(zippable);
+}
+
+/** Nexcord の起動画面の名前（NexcordLaunch.storyboardc と、その中で使う NexcordLaunch.png） */
+export const LAUNCH_NAME = "NexcordLaunch";
+const LAUNCH_DIR = "launch/";
+
+/**
+ * NexcordResources.bundle の launch/ にある起動画面（CI が組み立てたもの）を、アプリのいちばん上に置く。
+ * 組み立てた起動画面と画像の両方があるときだけ置いて true を返す（片方だけだと、何もない画面になるため）
+ */
+export function installLaunchScreen(files: Files, appDir: string, resources: Files): boolean {
+    const board = `${LAUNCH_DIR}${LAUNCH_NAME}.storyboardc/`;
+    const image = `${LAUNCH_DIR}${LAUNCH_NAME}.png`;
+    const boardFiles = Object.keys(resources).filter(name => name.startsWith(board));
+    if (!resources[image] || !boardFiles.includes(`${board}Info.plist`)) return false;
+    for (const name of Object.keys(files)) if (name.startsWith(`${appDir}${LAUNCH_NAME}.storyboardc/`)) delete files[name];
+    for (const name of boardFiles) files[appDir + name.slice(LAUNCH_DIR.length)] = resources[name];
+    files[`${appDir}${LAUNCH_NAME}.png`] = resources[image];
+    return true;
 }
 
 /** NexcordResources.bundle.zip（CI の成果物）を bundle 内の相対パスに直す */

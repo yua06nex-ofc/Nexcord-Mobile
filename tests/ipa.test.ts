@@ -123,3 +123,25 @@ test("Nexcord のアイコンを切り替えアイコンとして足し、Discor
     assert.deepEqual(icons.CFBundleAlternateIcons.Rainbow, { CFBundleIconName: "Rainbow" });
     assert.deepEqual(icons.CFBundleAlternateIcons["NexcordAlt-Sakura"], { CFBundleIconFiles: ["NexcordAlt-Sakura"], UIPrerenderedIcon: false });
 });
+
+test("起動画面：組み立てた起動画面と画像の両方があるときだけ、アプリに置く", async () => {
+    const { installLaunchScreen, LAUNCH_NAME } = await import("../scripts/ipa/ipa");
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const app = "Payload/Discord.app/";
+    const resources = {
+        [`launch/${LAUNCH_NAME}.png`]: bytes("png"),
+        [`launch/${LAUNCH_NAME}.storyboardc/Info.plist`]: bytes("plist"),
+        [`launch/${LAUNCH_NAME}.storyboardc/01J-lp-oVM-view-Ze5-6b-2t3.nib`]: bytes("nib")
+    };
+    const files: Record<string, Uint8Array> = { [`${app}${LAUNCH_NAME}.storyboardc/old.nib`]: bytes("old") };
+    assert.equal(installLaunchScreen(files, app, resources), true);
+    assert.ok(files[`${app}${LAUNCH_NAME}.png`]);
+    assert.ok(files[`${app}${LAUNCH_NAME}.storyboardc/Info.plist`]);
+    assert.ok(files[`${app}${LAUNCH_NAME}.storyboardc/01J-lp-oVM-view-Ze5-6b-2t3.nib`]);
+    assert.equal(files[`${app}${LAUNCH_NAME}.storyboardc/old.nib`], undefined);
+
+    const onlyImage = { [`launch/${LAUNCH_NAME}.png`]: bytes("png") };
+    const untouched: Record<string, Uint8Array> = {};
+    assert.equal(installLaunchScreen(untouched, app, onlyImage), false);
+    assert.deepEqual(Object.keys(untouched), []);
+});

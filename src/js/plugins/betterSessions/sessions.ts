@@ -115,3 +115,65 @@ export function formatSessionTime(value: string | Date | undefined): string {
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${t.getFullYear()}/${t.getMonth() + 1}/${t.getDate()} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
 }
+
+/** 端末の種類を、ふだんの言葉にする（Discord の client_info.os） */
+export function deviceLabel(info: Partial<ClientInfo> | undefined) {
+    const os = info?.os ?? "";
+    const platform = info?.platform ?? "";
+    if (os === "iOS") return /ipad/i.test(platform) ? "iPad" : "iPhone";
+    if (os === "Android") return "Android";
+    if (os === "Windows" || os === "Windows Mobile") return "Windows の PC";
+    if (os === "Mac OS X" || os === "macOS") return "Mac";
+    if (os === "Linux") return "Linux の PC";
+    if (os === "Horizon OS") return "Meta Quest";
+    if (os === "Playstation" || /playstation/i.test(os)) return "PlayStation";
+    if (/xbox/i.test(os)) return "Xbox";
+    return os || "不明な端末";
+}
+
+/** 使っているアプリ（Discord の client_info.platform） */
+export function clientLabel(platform: string | undefined) {
+    const p = platform ?? "";
+    if (/^Discord iOS$/i.test(p)) return "Discord アプリ（iPhone・iPad）";
+    if (/^Discord Android$/i.test(p)) return "Discord アプリ（Android）";
+    if (/^Discord Client$/i.test(p)) return "Discord アプリ（PC）";
+    if (/chrome|edge|firefox|safari|opera|brave|vivaldi/i.test(p)) return `${p}（ブラウザ）`;
+    return p || "不明なアプリ";
+}
+
+function readTime(value: string | Date | undefined) {
+    const t = value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
+    return t && !Number.isNaN(t.getTime()) ? t : null;
+}
+
+/** 「2026年12月20日 8:54」 */
+export function formatSessionDate(value: string | Date | undefined): string {
+    const t = readTime(value);
+    if (!t) return "";
+    return `${t.getFullYear()}年${t.getMonth() + 1}月${t.getDate()}日 ${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`;
+}
+
+/** 「たった今」「5 分前」「3 時間前」「2 日前」 */
+export function relativeTime(value: string | Date | undefined, now = Date.now()): string {
+    const t = readTime(value);
+    if (!t) return "";
+    const min = Math.floor((now - t.getTime()) / 60000);
+    if (min < 1) return "たった今";
+    if (min < 60) return `${min} 分前`;
+    const hour = Math.floor(min / 60);
+    if (hour < 24) return `${hour} 時間前`;
+    const day = Math.floor(hour / 24);
+    return day < 60 ? `${day} 日前` : `${Math.floor(day / 30)} か月前`;
+}
+
+/** いまの端末をいちばん上に、あとは最近使った順に並べる */
+export function sortSessions(sessions: Session[], current?: string): Session[] {
+    const time = (s: Session) => readTime(s.approx_last_used_time)?.getTime() ?? 0;
+    return sessions.slice().sort((a, b) => {
+        if (current) {
+            if (a.id_hash === current) return -1;
+            if (b.id_hash === current) return 1;
+        }
+        return time(b) - time(a);
+    });
+}

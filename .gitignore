@@ -19,3 +19,6 @@ packages/
 # CI が dist/nexcord.js をコピーする場所
 tweak/Resources/nexcord.js
 out/
+
+# CI が ibtool で組み立てる起動画面
+tweak/Resources/launch/*.storyboardc/

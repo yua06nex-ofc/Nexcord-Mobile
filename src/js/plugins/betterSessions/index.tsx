@@ -17,10 +17,10 @@ import { log } from "../../logger";
 import { byProps, byStoreName, find, waitFor } from "../../metro";
 import { shouldPauseWork } from "../../power";
 import { openSettings } from "../../ui/overlay";
-import { COLORS } from "../../ui/panelColors";
+import { COLORS, withAlpha } from "../../ui/panelColors";
 import { getReact, getReactNative, h } from "../../ui/react";
 import { showToast } from "../../ui/toast";
-import { defaultSessionName, diffSessions, formatSessionTime, markAllSeen, osColor, readSaved, readSessions, type SavedSessions, type Session, sessionTitle } from "./sessions";
+import { clientLabel, defaultSessionName, deviceLabel, diffSessions, formatSessionDate, formatSessionTime, markAllSeen, osColor, readSaved, readSessions, relativeTime, type SavedSessions, type Session, sortSessions } from "./sessions";
 
 const NAME = "BetterSessions";
 
@@ -71,7 +71,7 @@ function writeSaved(userId: string, saved: SavedSessions) {
 // ---- Discord の API ----
 
 /** Discord の API を呼ぶ仕組み（Windows 版の RestAPI） */
-function restApi(): { get: (options: Record<string, unknown>) => Promise<any>; } | undefined {
+function restApi(): { get: (options: Record<string, unknown>) => Promise<any>; post?: (options: Record<string, unknown>) => Promise<any>; } | undefined {
     const candidates: [string, () => any][] = [
         ["getAPIBaseURL", () => find(byProps("getAPIBaseURL", "get"))],
         ["get/post/put/patch/del", () => find(byProps("get", "post", "put", "patch", "del"))],
@@ -119,6 +119,33 @@ async function fetchSessions(): Promise<Session[] | null> {
         }
     } catch { }
     return null;
+}
+
+/** いまの端末（この iPhone のログイン）の id_hash。Discord が READY で受け取って覚えている */
+function currentHash(): string | undefined {
+    try {
+        const found = find(byProps("getAuthSessionIdHash")) as Record<string, any> | undefined;
+        const value = found?.getAuthSessionIdHash?.();
+        return typeof value === "string" && value ? value : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** ほかの端末をログアウトする（Discord の「デバイス」の画面と同じ API）。できたら true */
+async function logOutSession(hash: string): Promise<{ ok: boolean; error?: string; }> {
+    const api = restApi();
+    if (typeof api?.post !== "function") return { ok: false, error: "Discord の API が見つかりませんでした" };
+    try {
+        await api.post({ url: `${sessionsEndpoint()}/logout`, body: { session_id_hashes: [hash] } });
+        lastSessions = lastSessions.filter(s => s.id_hash !== hash);
+        emit();
+        return { ok: true };
+    } catch (err: any) {
+        const status = err?.status ?? err?.statusCode;
+        log("warn", "BetterSessions: ログアウトできませんでした", status);
+        return { ok: false, error: status === 401 || status === 403 ? "本人の確かめ（二段階認証など）が必要でした" : `うまくいきませんでした${status ? `（${status}）` : ""}` };
+    }
 }
 
 let lastSessions: Session[] = [];
@@ -208,12 +235,36 @@ function SmallLink(props: { label: string; onPress: () => void; danger?: boolean
         <Text style={{ color: props.danger ? COLORS.danger : COLORS.accent, fontSize: 13, fontWeight: "600" }}>{props.label}</Text>);
 }
 
+/** カードの下の押せるボタン（枠つき） */
+function CardButton(props: { label: string; onPress: () => void; danger?: boolean; }) {
+    const { Pressable, Text } = getReactNative();
+    const color = props.danger ? COLORS.danger : COLORS.text;
+    return h(Pressable, {
+        onPress: props.onPress,
+        hitSlop: 6,
+        style: ({ pressed }: { pressed: boolean; }) => ({
+            marginRight: 8, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16,
+            borderWidth: 1, borderColor: props.danger ? withAlpha(COLORS.danger, 0.5) : COLORS.border,
+            backgroundColor: pressed ? withAlpha(color, 0.12) : "transparent"
+        })
+    }, <Text style={{ color, fontSize: 13, fontWeight: "700" }}>{props.label}</Text>);
+}
+
+function Badge(props: { label: string; color: string; }) {
+    const { View, Text } = getReactNative();
+    return (
+        <View style={{ marginRight: 6, marginTop: 8, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10, backgroundColor: withAlpha(props.color, 0.22) }}>
+            <Text style={{ color: props.color, fontSize: 12, fontWeight: "800" }}>{props.label}</Text>
+        </View>
+    );
+}
+
 function RenameBox(props: { initial: string; placeholder: string; onSave: (name: string) => void; onCancel: () => void; }) {
     const React = getReact();
     const { View, TextInput } = getReactNative();
     const [text, setText] = React.useState(props.initial);
     return (
-        <View style={{ marginTop: 6 }}>
+        <View style={{ marginTop: 10 }}>
             {TextInput ? h(TextInput, {
                 value: text,
                 onChangeText: setText,
@@ -221,44 +272,76 @@ function RenameBox(props: { initial: string; placeholder: string; onSave: (name:
                 placeholderTextColor: COLORS.muted,
                 autoFocus: true,
                 maxLength: 64,
+                returnKeyType: "done",
                 onSubmitEditing: () => props.onSave(text.trim()),
-                style: { color: COLORS.text, fontSize: 14, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }
+                style: { color: COLORS.text, fontSize: 15, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: COLORS.accent, backgroundColor: withAlpha(COLORS.text, 0.04) }
             }) : null}
-            <View style={{ flexDirection: "row", marginTop: 8 }}>
-                <SmallLink label="保存" onPress={() => props.onSave(text.trim())} />
-                {props.initial ? <SmallLink label="名前を消す" danger onPress={() => props.onSave("")} /> : null}
-                <SmallLink label="やめる" onPress={props.onCancel} />
+            <View style={{ flexDirection: "row", marginTop: 10 }}>
+                <CardButton label="保存" onPress={() => props.onSave(text.trim())} />
+                {props.initial ? <CardButton label="元の名前に戻す" onPress={() => props.onSave("")} /> : null}
+                <CardButton label="やめる" onPress={props.onCancel} />
             </View>
         </View>
     );
 }
 
-function SessionRow(props: { session: Session; saved: SavedSessions; first: boolean; editing: boolean; onEdit: () => void; onRename: (name: string) => void; onCancel: () => void; }) {
-    const { View, Text } = getReactNative();
+interface RowProps {
+    session: Session;
+    saved: SavedSessions;
+    current: boolean;
+    editing: boolean;
+    onEdit: () => void;
+    onRename: (name: string) => void;
+    onCancel: () => void;
+    onLogOut: () => void;
+}
+
+/** 端末 1 台のカード（ChatGPT の「有効なセッション」のように、端末・アプリ・日時・場所・印を並べる） */
+function SessionCard(props: RowProps) {
+    const { View, Text, Pressable } = getReactNative();
     const { session, saved } = props;
     const info = session.client_info;
-    const isNew = !saved[session.id_hash] || saved[session.id_hash].isNew;
+    const own = saved[session.id_hash]?.name ?? "";
+    const isNew = !props.current && (!saved[session.id_hash] || saved[session.id_hash].isNew);
     const color = osColor(info.os) || COLORS.accent;
-    const time = formatSessionTime(session.approx_last_used_time);
+    const date = formatSessionDate(session.approx_last_used_time);
+    const ago = relativeTime(session.approx_last_used_time);
+    const device = deviceLabel(info);
     return (
-        <View style={{ flexDirection: "row", paddingVertical: 10, borderTopWidth: props.first ? 0 : 1, borderTopColor: COLORS.border }}>
-            <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: color }}>
-                <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "800" }}>{(info.os || "?").slice(0, 1).toUpperCase()}</Text>
-            </View>
-            <View style={{ flex: 1, marginLeft: 10 }}>
-                <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <Text numberOfLines={1} style={{ flexShrink: 1, color: COLORS.text, fontSize: 15, fontWeight: "600" }}>{sessionTitle(session, saved)}</Text>
-                    {isNew ? <View style={{ marginLeft: 6, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: COLORS.danger }}>
-                        <Text style={{ color: "#ffffff", fontSize: 10, fontWeight: "800" }}>NEW</Text>
-                    </View> : null}
+        <View style={{ marginTop: 12, padding: 16, borderRadius: 20, borderWidth: 1, borderColor: props.current ? withAlpha(COLORS.accent, 0.55) : COLORS.border, backgroundColor: withAlpha(COLORS.text, 0.035) }}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(color, 0.9) }}>
+                    <Text style={{ color: "#ffffff", fontSize: 17, fontWeight: "900" }}>{device.slice(0, 1).toUpperCase()}</Text>
                 </View>
-                <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 1 }}>{[info.location, time ? `最後に使った日時 ${time}` : ""].filter(Boolean).join(" · ")}</Text>
-                {props.editing
-                    ? <RenameBox initial={saved[session.id_hash]?.name ?? ""} placeholder={defaultSessionName(info)} onSave={props.onRename} onCancel={props.onCancel} />
-                    : <View style={{ flexDirection: "row", marginTop: 4 }}><SmallLink label="名前を変える" onPress={props.onEdit} /></View>}
+                {h(Pressable, { onPress: props.onEdit, style: { flex: 1, marginLeft: 12 }, accessibilityRole: "button", accessibilityHint: "名前を変えます" },
+                    <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 18, fontWeight: "800" }}>{own || `${device} · ${info.os || "不明"}`}</Text>,
+                    own ? <Text numberOfLines={1} style={{ color: COLORS.muted, fontSize: 12, marginTop: 1 }}>{`${device} · ${info.os || "不明"}`}</Text> : null)}
             </View>
+            <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 10 }}>{clientLabel(info.platform)}</Text>
+            {date ? <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 3 }}>{`${date}${ago ? `（${ago}）` : ""}`}</Text> : null}
+            {info.location ? <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 3 }}>{info.location}</Text> : null}
+            {props.current || isNew || own ? <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                {props.current ? <Badge label="この端末" color={COLORS.accent} /> : null}
+                {isNew ? <Badge label="新しいログイン" color={COLORS.danger} /> : null}
+                {own ? <Badge label="名前を付けた" color="#8ab4ff" /> : null}
+            </View> : null}
+            {props.editing
+                ? <RenameBox initial={own} placeholder={defaultSessionName(info)} onSave={props.onRename} onCancel={props.onCancel} />
+                : <View style={{ flexDirection: "row", marginTop: 12 }}>
+                    <CardButton label="名前を変える" onPress={props.onEdit} />
+                    {props.current ? null : <CardButton label="ログアウト" danger onPress={props.onLogOut} />}
+                </View>}
         </View>
     );
+}
+
+function confirmLogOut(title: string, run: () => void) {
+    const { Alert } = getReactNative() as any;
+    if (typeof Alert?.alert !== "function") return run();
+    Alert.alert(`「${title}」をログアウトしますか？`, "その端末の Discord は、もう一度ログインするまで使えなくなります。", [
+        { text: "やめる", style: "cancel" },
+        { text: "ログアウト", style: "destructive", onPress: run }
+    ]);
 }
 
 function SessionsPage() {
@@ -274,7 +357,7 @@ function SessionsPage() {
         return () => {
             listeners.delete(rerender);
             off();
-            // ページを離れたら、見たことにして「NEW」を消す（Windows 版は設定を閉じたときに消す）
+            // ページを離れたら、見たことにして「新しいログイン」の印を消す（Windows 版は設定を閉じたときに消す）
             const me = myId();
             if (me) {
                 const { saved, exists } = savedFor(me);
@@ -285,18 +368,34 @@ function SessionsPage() {
     const me = myId();
     const saved = me ? savedFor(me).saved : {};
     const busy = !!checking;
+    const current = currentHash();
+    const list = sortSessions(lastSessions, current);
     const rename = (hash: string, name: string) => {
         if (!me) return;
-        const current = savedFor(me).saved;
-        writeSaved(me, { ...current, [hash]: { name, isNew: current[hash]?.isNew ?? false } });
+        const now = savedFor(me).saved;
+        writeSaved(me, { ...now, [hash]: { name, isNew: now[hash]?.isNew ?? false } });
         setEditing(null);
+        showToast({ title: name ? `「${name}」にしました` : "元の名前に戻しました" });
+    };
+    const logOut = (session: Session) => {
+        const title = saved[session.id_hash]?.name || `${deviceLabel(session.client_info)} · ${session.client_info.os || "不明"}`;
+        confirmLogOut(title, () => {
+            void logOutSession(session.id_hash).then(result => {
+                showToast(result.ok
+                    ? { title: "ログアウトしました", body: title }
+                    : { title: "ログアウトできませんでした", body: `${result.error ?? ""}。Discord の 設定 → デバイス からログアウトしてください` });
+            });
+        });
     };
     return (
         <View style={{ padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Text style={{ color: COLORS.muted, fontSize: 14, lineHeight: 21 }}>
+                あなたの Discord にログインしている端末です。知らない端末があれば、ログアウトしてパスワードを変えてください。
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 18 }}>
                 <View style={{ flex: 1 }}>
-                    <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: "700" }}>ログインしている端末</Text>
-                    <Text style={{ color: COLORS.muted, fontSize: 12 }}>
+                    <Text style={{ color: COLORS.text, fontSize: 20, fontWeight: "800" }}>ログイン中の端末</Text>
+                    <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 2 }}>
                         {lastFetched ? `${lastSessions.length} 台・${formatSessionTime(new Date(lastFetched))} に確かめました` : "まだ確かめていません"}
                     </Text>
                 </View>
@@ -305,18 +404,19 @@ function SessionsPage() {
             {!busy && !lastSessions.length ? <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 10 }}>
                 端末の一覧を取れませんでした。Discord の「設定」→「デバイス」を一度開くと、読めることがあります。
             </Text> : null}
-            <View style={{ marginTop: 6 }}>
-                {lastSessions.map((session, i) => h(SessionRow, {
-                    key: session.id_hash,
-                    session, saved,
-                    first: i === 0,
-                    editing: editing === session.id_hash,
-                    onEdit: () => setEditing(session.id_hash),
-                    onRename: (name: string) => rename(session.id_hash, name),
-                    onCancel: () => setEditing(null)
-                }))}
-            </View>
-            <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 10 }}>付けた名前は、この iPhone の Nexcord の中だけで使います（Discord の「デバイス」の画面には出ません）。</Text>
+            {list.map(session => h(SessionCard, {
+                key: session.id_hash,
+                session, saved,
+                current: session.id_hash === current,
+                editing: editing === session.id_hash,
+                onEdit: () => setEditing(session.id_hash),
+                onRename: (name: string) => rename(session.id_hash, name),
+                onCancel: () => setEditing(null),
+                onLogOut: () => logOut(session)
+            }))}
+            <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 14, lineHeight: 18 }}>
+                名前は、端末の名前を押しても変えられます。付けた名前は、この iPhone の Nexcord の中だけで使います（Discord の「デバイス」の画面には出ません）。
+            </Text>
         </View>
     );
 }
