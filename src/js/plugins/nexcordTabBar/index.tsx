@@ -263,7 +263,8 @@ function BarGlass(props: { radius: number; }) {
 }
 
 /** アバターは帯より大きくはみ出していたので、帯の高さに収まる大きさにする */
-const AVATAR_SCALE = 0.8;
+// 0.8 でも、飾り（アバターデコレーション）の付いたアイコンが帯の上下からはみ出した（v0.0.49 の実機）
+const AVATAR_SCALE = 0.68;
 function fitAvatar(out: unknown) {
     const { View } = getReactNative();
     if (out == null || !View) return out;

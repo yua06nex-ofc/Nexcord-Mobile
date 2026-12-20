@@ -808,8 +808,13 @@ const PHOTO_BACKGROUND_PATHS = [
     // 部品の中のいちばん下に写真を敷く
     "modules/messages/native/DMMessageStickerGreeting.tsx",
     // サーバーの名前・検索の見出し。透けて、後ろのチャンネルの一覧が見出しの文字と重なっていた（v0.0.48 の実機）
-    "modules/channel_list_v2/native/RedesignGuildHeader.tsx"
+    "modules/channel_list_v2/native/RedesignGuildHeader.tsx",
+    // 一覧をスクロールしたときに上に出る、固定の見出し（サーバーの名前・人数・検索）。v0.0.49 の実機でも、
+    // ここが透けて、下を流れるチャンネルの名前が見出しの文字に重なっていた
+    "modules/channel_list_v2/native/components/ChannelListStickyHeader.tsx"
 ];
+/** 見出しの部品（画面全体の大きさの箱だったときは写真を敷かない。一覧ごと隠さないため） */
+const HEADER_PART = /ChannelListStickyHeader|RedesignGuildHeader/;
 /** サーバーの一覧（左の列）。写真のとき、黒い不透明な地が写真とくっきり分かれていたので、横のグラデーションにする */
 const RAIL_PATHS = ["modules/guilds_bar/native/GuildsBar.tsx"];
 /** 列の地の濃さ（左の端 → 右の端）。右の端は、となりの一覧の地の濃さに近づける */
@@ -923,6 +928,16 @@ export function underlayPhoto(rendered: unknown): unknown {
     return React.cloneElement(rendered, props, photo, rendered.props.children);
 }
 
+/** 描いたもののいちばん外の箱が、親いっぱい（上下とも 0、または flex: 1）か */
+export function fillsScreen(rendered: unknown): boolean {
+    if (!isElementLike(rendered)) return false;
+    const style = flattenStyle(rendered.props.style);
+    if (style.flex === 1 || style.flexGrow === 1) return true;
+    const topZero = style.top === 0 || style.inset === 0;
+    const bottomZero = style.bottom === 0 || style.inset === 0;
+    return style.position === "absolute" && topZero && bottomZero;
+}
+
 /** 写真のとき、影の部品を何も描かない（後ろの写真をそのまま見せる） */
 export function photoOnly(rendered: unknown): unknown {
     if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
@@ -1006,7 +1021,11 @@ function underlayComponent(holder: Record<string, any>, key: string, label: stri
                 try { gradientState.photoShapes.push(`${label}: ${describeRendered(out)}`.slice(0, 220)); } catch { }
             }
             countHit(label);
-            try { return PHOTO_ONLY.test(label) ? photoOnly(out) : underlayPhoto(out); } catch { return out; }
+            try {
+                if (PHOTO_ONLY.test(label)) return photoOnly(out);
+                if (HEADER_PART.test(label) && fillsScreen(out)) return out;
+                return underlayPhoto(out);
+            } catch { return out; }
         });
         gradientState.photoParts.push(label);
         return true;

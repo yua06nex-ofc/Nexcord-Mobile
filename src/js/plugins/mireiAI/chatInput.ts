@@ -48,17 +48,6 @@ export function bannerDrop(paddingBottom: unknown) {
 /** これより小さい余白は、ホームバーの分ではない */
 const MIN_HOME_PAD = 12;
 
-/** 測って下げるときの上限（ホームバーの分より大きくは下げない） */
-export const MAX_MEASURED_DROP = 30;
-/**
- * 余白が分からない版で、バーの下から画面の下までの間（gap）から下げる量を決める。
- * v0.0.47 の実機では、バーの下に写真の見える 28 ほどの隙間が残っていた。キーボードが出ているときは下げない
- */
-export function measuredDrop(gap: number, keyboardOpen: boolean) {
-    if (keyboardOpen || !Number.isFinite(gap)) return 0;
-    const drop = Math.round(gap - BOTTOM_KEEP);
-    return drop > 0 && drop <= MAX_MEASURED_DROP ? drop : 0;
-}
 
 /** 入力欄の中に必ず置く枠。中身がなければ何も描かない（入力欄の形を変えないように、枠はいつも置く） */
 function BannerSlot(props: { drop?: number; }) {
@@ -66,47 +55,32 @@ function BannerSlot(props: { drop?: number; }) {
     const { View } = getReactNative();
     const [, rerender] = React.useReducer((n: number) => n + 1, 0);
     React.useEffect(() => onChatInputChange(rerender), []);
-    const measured = useMeasuredDrop(!(props.drop ?? 0));
+    const gap = useGapProbe();
     if (!Banner) return null;
     const inner = h(getBoundary(), null, h(Banner, null));
     if (!View) return inner;
     if (props.drop) return h(View, { style: { marginBottom: -props.drop } }, inner);
-    // 測った分は、形を変えずに（transform で）見た目だけ下げる。v0.0.48 では marginBottom で下げたため、
-    // 下げると測る箱も縮んで隙間が大きく測れ、さらに下げる…をくり返して、バーが画面の下に隠れた
-    const drop = measured.drop;
-    return h(View, { ref: measured.ref, onLayout: measured.measure, collapsable: false },
-        h(View, { style: drop > 0 ? { transform: [{ translateY: drop }] } : undefined }, inner));
+    // 余白が分からない版では下げない。v0.0.48（marginBottom）と v0.0.49（transform）で、測った隙間の分だけ下げたが、
+    // 入力欄の箱がその外を切り取るため、どちらもバーが箱の外に出て隠れた（実機）。隙間は診断のために測るだけ
+    return h(View, { ref: gap.ref, onLayout: gap.measure, collapsable: false }, inner);
 }
 
-/** バーの枠の位置を測り、画面の下との隙間の分だけ下げる量を返す（enabled のときだけ） */
-function useMeasuredDrop(enabled: boolean) {
+/** バーの枠の下から画面の下までの間を測って、診断に残す（位置は動かさない） */
+function useGapProbe() {
     const React = getReact();
-    const { Keyboard, Dimensions } = getReactNative() as any;
+    const { Dimensions } = getReactNative() as any;
     const ref = React.useRef(null as any);
-    const [drop, setDrop] = React.useState(0);
-    const keyboard = React.useRef(false);
     const measure = () => {
         const node = ref.current;
-        if (!enabled || !node || typeof node.measureInWindow !== "function") return;
+        if (!node || typeof node.measureInWindow !== "function") return;
         try {
             node.measureInWindow((_x: number, y: number, _w: number, height: number) => {
                 const win = Dimensions?.get?.("window")?.height;
-                if (typeof win !== "number" || !height) return;
-                const next = measuredDrop(win - (y + height), keyboard.current || !!Keyboard?.isVisible?.());
-                chatInputState.measuredGap = Math.round(win - (y + height));
-                setDrop((old: number) => old === next ? old : next);
+                if (typeof win === "number" && height) chatInputState.measuredGap = Math.round(win - (y + height));
             });
         } catch { }
     };
-    React.useEffect(() => {
-        if (!enabled || !Keyboard?.addListener) return;
-        const subs = [
-            Keyboard.addListener("keyboardWillShow", () => { keyboard.current = true; setDrop(0); }),
-            Keyboard.addListener("keyboardDidHide", () => { keyboard.current = false; setTimeout(measure, 50); })
-        ];
-        return () => { for (const sub of subs) { try { sub?.remove?.(); } catch { } } };
-    }, [enabled]);
-    return { ref, drop: enabled ? drop : 0, measure };
+    return { ref, measure };
 }
 
 function paddingBottomOf(style: unknown): unknown {

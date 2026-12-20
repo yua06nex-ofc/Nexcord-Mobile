@@ -87,13 +87,14 @@ test("サービスの失敗を日本語の短い文にする", async () => {
     assert.doesNotMatch(describeFailure("gemini", 402, "Your prepayment credits are depleted. Please go to AI Studio"), /Please/);
 });
 
-test("バーの下の隙間を測って下げる（キーボードが出ているときは下げない）", async () => {
-    const { measuredDrop, BOTTOM_KEEP, MAX_MEASURED_DROP } = await import("../src/js/plugins/mireiAI/chatInput");
-    assert.equal(measuredDrop(28, false), 28 - BOTTOM_KEEP);
-    assert.equal(measuredDrop(28, true), 0);
-    assert.equal(measuredDrop(320, false), 0);
-    assert.equal(measuredDrop(MAX_MEASURED_DROP + BOTTOM_KEEP, false), MAX_MEASURED_DROP);
-    assert.equal(measuredDrop(2, false), 0);
+test("見出しの部品：画面いっぱいの箱には写真を敷かない（一覧ごと隠さないため）", async () => {
+    const { fillsScreen } = await import("../src/js/theme/gradient");
+    const el = (style: unknown) => ({ type: "View", key: null, props: { style } });
+    assert.equal(fillsScreen(el({ flex: 1 })), true);
+    assert.equal(fillsScreen(el([{ position: "absolute" }, { top: 0, bottom: 0, left: 0, right: 0 }])), true);
+    assert.equal(fillsScreen(el({ position: "absolute", top: 0, left: 0, right: 0, height: 120 })), false);
+    assert.equal(fillsScreen(el({ paddingTop: 12 })), false);
+    assert.equal(fillsScreen(null), false);
 });
 
 test("端末の種類・アプリ・日時をふだんの言葉で出し、いまの端末を先に並べる", async () => {
