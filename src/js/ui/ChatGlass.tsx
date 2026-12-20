@@ -74,4 +74,27 @@ export function ChatGlass() {
     );
 }
 
+/** 画面の下の帯の高さの上限（ホームバーの分より大きい隙間は、入力欄が画面の下にないとみなす） */
+export const MAX_FOOT = 60;
+
+/** 下の帯を描く高さ。描かないときは 0 */
+export function footHeight(gap: number, mountedInputs: number) {
+    if (mountedInputs <= 0 || !(gap > 0) || gap > MAX_FOOT) return 0;
+    return gap;
+}
+
+/**
+ * チャット画面のいちばん下（ホームバーの分）の帯。入力欄の板と同じ色で、板とつながって見える。
+ * 入力欄の箱は画面の下の手前で切り取られるので、板を下へ伸ばしても届かない（v0.0.51 の実機でバーの下に写真の隙間が出た）。
+ * そこで、チャット画面の枠（theme/gradient.ts の setScreenFoot）の写真のすぐ上に敷く。中身より下なので、何も隠さない
+ */
+export function ChatFoot(props: { gap: number; mounted: number; }) {
+    const { View } = getReactNative();
+    const theme = themeSettings();
+    const palette = solidPalette();
+    const height = footHeight(props.gap, props.mounted);
+    if (!View || !palette || theme.preset === "discord" || !height) return null;
+    return <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height, backgroundColor: withAlpha(palette.bg1 ?? "#1e1f22", DOCK_ALPHA) }} />;
+}
+
 void h;

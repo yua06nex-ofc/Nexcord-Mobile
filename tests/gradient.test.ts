@@ -454,6 +454,8 @@ test("写真の箱：元の部品が描いたものの外側の形を使い、�
         assert.equal(under.props.children[0].type, Photo, "写真がいちばん下");
         assert.equal(under.props.children[1], "地");
         assert.equal(underlayPhoto("文字"), "文字", "部品でなければそのまま");
+        const withFoot = underlayPhoto({ type: "View", props: { style: { flex: 1 }, children: "地" } }, "帯") as any;
+        assert.deepEqual(withFoot.props.children.slice(1), ["帯", "地"], "画面の下の帯は写真のすぐ上・中身より下");
         setPhotoStandIn(undefined);
         const plain = { type: "View", props: { children: "地" } };
         assert.equal(underlayPhoto(plain), plain, "写真の部品がなければそのまま");
@@ -571,6 +573,16 @@ test("写真のとき：影の部品は影だけ消して中身（入力中の�
         assert.equal(kept.props.style.position, "absolute", "置き場所は元のまま");
         assert.equal(kept.props.children, typing, "入力中の表示は残す");
         assert.equal(photoOnly({ type: "LinearGradient", props: { style: {} } }), null, "中身がなければ何も描かない");
+        // v0.0.51 の実機：影の子の紫のグラデーションまで残り、DM の下半分が塗りつぶされた
+        const shade = { type: "LinearGradient", props: { colors: ["#271c3300", "#271c33"] } };
+        const plate = { type: "View", props: { style: { backgroundColor: "#271c33" } } };
+        const mixed = photoOnly({ type: "View", props: { style: { position: "absolute" }, children: [shade, typing, plate] } }) as any;
+        assert.ok(Array.isArray(mixed.props.children), "残した子は 2 つ");
+        assert.equal(mixed.props.children.length, 2);
+        assert.equal(mixed.props.children[0], typing, "入力中の表示は残す");
+        assert.deepEqual(mixed.props.children[1].props.style, [{ backgroundColor: "#271c33" }, { backgroundColor: "transparent" }], "子の地の色も透かす");
+        assert.equal(photoOnly({ type: "View", props: { style: {}, children: shade } }), null, "影だけなら何も描かない");
+        assert.equal(photoOnly({ type: "Fragment", props: { children: typing } }, false), null, "タブバーの後ろの影は子ごと描かない");
 
         const sticker = { type: "Image", props: {} };
         const greeting = { type: "View", props: { style: { padding: 8 }, children: { type: "View", props: { style: { backgroundColor: "#271c33" }, children: sticker } } } };
@@ -583,4 +595,16 @@ test("写真のとき：影の部品は影だけ消して中身（入力中の�
         setPhotoStandIn(undefined);
         setUIForTesting(undefined, undefined);
     }
+});
+
+test("写真のとき、黒い影は薄くする（ほかの色の並びは変えない）", async () => {
+    const { softenBlackScrim, SCRIM_SOFTEN } = await import("../src/js/theme/gradient");
+    const softer = softenBlackScrim(["#000000b3", "rgba(0,0,0,0)"]);
+    assert.ok(softer, "黒 70% から透明への影は薄くする");
+    const alpha = Number(/([\d.]+)\)$/.exec(softer![0])![1]);
+    assert.ok(Math.abs(alpha - 0.7 * SCRIM_SOFTEN) < 0.02, `薄くした濃さ ${alpha}`);
+    assert.equal(softer![1], "rgba(0, 0, 0, 0)");
+    assert.equal(softenBlackScrim(["#271c33", "#271c3300"]), undefined, "テーマの色は変えない");
+    assert.equal(softenBlackScrim(["#00000022", "rgba(0,0,0,0)"]), undefined, "もともと薄い影は変えない");
+    assert.equal(softenBlackScrim(["#000000b3", "#000000b3", "rgba(0,0,0,0)"]), undefined, "3 色の並びは変えない");
 });

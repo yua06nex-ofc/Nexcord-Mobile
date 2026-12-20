@@ -81,6 +81,8 @@ export const gradientState = {
     railShape: "",
     /** 列を入れている箱（親）の地を透かした回数と、その地の色 */
     railParents: 0,
+    /** 写真のとき、黒い影を薄くした回数 */
+    scrimSoftened: 0,
     railParentColor: "",
     /** 中の地の色を透かした部品（スタンプのあいさつ）の回数 */
     clearedParts: 0,
@@ -499,7 +501,7 @@ export function gradientReport() {
         lines.push(`  写真：グラデーションの土台 ${gradientState.linearParts.join(", ") || "まだ見つからない"} / 写真にした ${gradientState.linearHits} 回・テーマの色ではないので残した ${gradientState.linearKept} 回${gradientState.linearKeptSamples.length ? `（${gradientState.linearKeptSamples.join(" / ")}）` : ""}`);
         if (gradientState.photoShapes.length) lines.push(`  写真：地を描く部品の形 ${gradientState.photoShapes.join(" / ")}`);
         lines.push(`  写真：サーバーの一覧 グラデーションにした ${gradientState.railFades} 回・形 ${gradientState.railShape || "まだ描いていない"}・親の地を透かした ${gradientState.railParents} 回（${gradientState.railParentColor || "色なし"}）`);
-        lines.push(`  写真：中の地を透かした部品（スタンプのあいさつ） ${gradientState.clearedParts} 回`);
+        lines.push(`  写真：中の地を透かした部品（スタンプのあいさつ） ${gradientState.clearedParts} 回・黒い影を薄くした ${gradientState.scrimSoftened} 回`);
         lines.push(`  写真：メッセージの一覧の後ろ ${gradientState.behindParts.join(", ") || "まだ見つからない"} / 元の形 ${gradientState.behindShapes.join(" / ") || "まだ描いていない"}`);
         lines.push(`  写真：ネイティブの部品の地 ${nativeGroundReport()}`);
         lines.push(`  写真：地の色の板 ${gradientState.plateHooks.join(", ") || "包めていない"} / 透かした ${gradientState.plates} 回（地の色 ${[...groundSet() ?? []].join(", ") || "まだ分からない"}）`);
@@ -923,18 +925,28 @@ function flattenStyle(style: unknown): Record<string, any> {
     return isObject(style) ? style : {};
 }
 
+/** チャット画面のいちばん下（ホームバーの分）に敷く部品。Mirei AI が入力欄の板とつなげるために登録する */
+let ScreenFoot: (() => unknown) | undefined;
+export function setScreenFoot(component: (() => unknown) | undefined) {
+    ScreenFoot = component;
+}
+/** チャット画面の枠（画面いっぱい）。入力欄の箱は画面の下の手前で切れるので、下の帯はこちらに敷く */
+const SCREEN_FRAME = /ChannelScreenFrameContainer\.default$/;
+
 /** 地を描く部品の描いたものの、いちばん下に写真を敷く（ネイティブの箱なら地の色も透かす） */
-export function underlayPhoto(rendered: unknown): unknown {
+export function underlayPhoto(rendered: unknown, foot?: unknown): unknown {
     if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
     const React = getReact();
     if (typeof React.cloneElement !== "function") return rendered;
     const photo = h(PhotoStandIn, { key: "nexcord-photo" });
     const type = rendered.type;
-    if (type === REACT_FRAGMENT) return React.cloneElement(rendered, undefined, photo, rendered.props.children);
+    // 下の帯は写真のすぐ上・中身より下に置く（中身を隠さない）
+    const under = foot ? [photo, foot] : [photo];
+    if (type === REACT_FRAGMENT) return React.cloneElement(rendered, undefined, ...under, rendered.props.children);
     const name = typeLabel(type);
     const hostLike = typeof type === "string" || /View/.test(name);
     const props = hostLike ? { style: [rendered.props.style, { backgroundColor: "transparent" }] } : undefined;
-    return React.cloneElement(rendered, props, photo, rendered.props.children);
+    return React.cloneElement(rendered, props, ...under, rendered.props.children);
 }
 
 /** 描いたもののいちばん外の箱が、親いっぱい（上下とも 0、または flex: 1）か */
@@ -951,15 +963,28 @@ export function fillsScreen(rendered: unknown): boolean {
  * 写真のとき、影の部品の影を描かない（後ろの写真をそのまま見せる）。中身（子）は残す。
  * v0.0.49 では丸ごと描かなかったため、影の中にある「入力中」の表示まで消えた（v0.0.50 の実機）
  */
-export function photoOnly(rendered: unknown): unknown {
+export function photoOnly(rendered: unknown, keepChildren = true): unknown {
     if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
-    const children = rendered.props.children;
-    if (children == null || children === false) return null;
+    // タブバーの後ろの影（Fragment に影が 3 つ）は、子も影なので何も描かない。v0.0.51 で子を残したら、画面の下に紫の帯が戻った
+    if (!keepChildren) return null;
+    // 子のうち、影そのもの（グラデーションの部品・colors を持つもの）は描かない。v0.0.51 では子を全部残したため、
+    // 入力欄の後ろの影の子にあった紫のグラデーションが、DM の下半分を塗りつぶした（実機）
+    const kids = (Array.isArray(rendered.props.children) ? rendered.props.children : [rendered.props.children])
+        .filter(child => child != null && child !== false && !isShadeChild(child));
+    if (!kids.length) return null;
     const { View } = getReactNative();
-    if (!View) return children;
     const style = { ...flattenStyle(rendered.props.style) };
     delete style.backgroundColor;
-    return h(View, { style, pointerEvents: rendered.props.pointerEvents ?? "box-none" }, children);
+    const inner = kids.map(child => clearInside(child));
+    if (!View) return inner.length === 1 ? inner[0] : inner;
+    return h(View, { style, pointerEvents: rendered.props.pointerEvents ?? "box-none" }, ...inner);
+}
+
+/** 影そのものの子か（グラデーションの部品、または colors を持つ部品） */
+function isShadeChild(child: unknown): boolean {
+    if (!isElementLike(child)) return false;
+    if (Array.isArray(child.props.colors)) return true;
+    return /Gradient|Scrim|Shade|Blur/.test(typeLabel(child.type));
 }
 
 /** 描いたもの（要素の木）の中の、地の色を持つ箱をすべて透かす。たどる数には上限を置く */
@@ -1102,10 +1127,11 @@ function underlayComponent(holder: Record<string, any>, key: string, label: stri
             }
             countHit(label);
             try {
-                if (PHOTO_ONLY.test(label)) return photoOnly(out);
+                if (PHOTO_ONLY.test(label)) return photoOnly(out, !/YouBarFloatingShade/.test(label));
                 if (CLEAR_PARTS.test(label)) return clearInside(out);
                 if (HEADER_PART.test(label) && fillsScreen(out)) return out;
-                return underlayPhoto(out);
+                const foot = ScreenFoot && SCREEN_FRAME.test(label) ? h(ScreenFoot, { key: "nexcord-foot" }) : undefined;
+                return underlayPhoto(out, foot);
             } catch { return out; }
         });
         gradientState.photoParts.push(label);
@@ -1429,6 +1455,21 @@ export function isThemeGradientColors(colors: unknown): boolean {
     return matched >= 1 && (matched === visible || (visible >= 3 && matched >= visible - 1));
 }
 
+/** 黒い影の最初の色に掛ける濃さ */
+export const SCRIM_SOFTEN = 0.45;
+/**
+ * 黒から透明への影（2 色・最初が濃い黒）なら、最初の色を薄くした色の並びを返す。違えば undefined。
+ * 写真のとき、左のサーバーの一覧は、Discord が黒 70% の影を重ねていて、写真の上でほとんど黒く見えた（v0.0.51 の実機の色を測った）
+ */
+export function softenBlackScrim(colors: unknown[]): string[] | undefined {
+    if (colors.length !== 2) return undefined;
+    const first = readColor(colors[0]);
+    const last = readColor(colors[1]);
+    if (!first || !last) return undefined;
+    if (first[0] > 8 || first[1] > 8 || first[2] > 8 || first[3] < 0.5 || last[3] > 0.05) return undefined;
+    return [`rgba(0, 0, 0, ${Math.round(first[3] * SCRIM_SOFTEN * 100) / 100})`, "rgba(0, 0, 0, 0)"];
+}
+
 function keptSample(colors: unknown) {
     gradientState.linearKept++;
     if (gradientState.linearKeptSamples.length >= 4 || !Array.isArray(colors)) return;
@@ -1455,6 +1496,13 @@ function patchLinearGradient(holder: Record<string, any>, key: string, where: st
                         return photoStandIn({ style: p.style, children: p.children });
                     }
                     keptSample(p.colors);
+                    const softer = softenBlackScrim(p.colors);
+                    if (softer) {
+                        gradientState.scrimSoftened++;
+                        const self = Object.create(this);
+                        self.props = { ...p, colors: softer };
+                        return original.apply(self, rest);
+                    }
                 } catch { }
             }
             return original.apply(this, rest);
@@ -1464,14 +1512,20 @@ function patchLinearGradient(holder: Record<string, any>, key: string, where: st
         return;
     }
     instead(holder, key, (args, original) => {
-        const out = original(...args);
         const p = isObject(args[0]) ? args[0] : undefined;
+        let themed = true;
+        try { themed = !p || !Array.isArray(p.colors) || isThemeGradientColors(p.colors); } catch { }
+        if (photoMode && p && !themed) {
+            keptSample(p.colors);
+            let softer: string[] | undefined;
+            try { softer = softenBlackScrim(p.colors); } catch { }
+            if (!softer) return original(...args);
+            gradientState.scrimSoftened++;
+            return original({ ...p, colors: softer }, ...args.slice(1));
+        }
+        const out = original(...args);
         if (!photoMode || !p || !Array.isArray(p.colors)) return out;
         try {
-            if (!isThemeGradientColors(p.colors)) {
-                keptSample(p.colors);
-                return out;
-            }
             gradientState.linearHits++;
             return photoFromRendered(out, p);
         } catch {

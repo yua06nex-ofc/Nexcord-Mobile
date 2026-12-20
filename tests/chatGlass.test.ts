@@ -41,3 +41,12 @@ test("Liquid Glass 風の色：地はほとんど透明、縁は上が明るく�
     assert.equal(regular.sheen.length, 4);
     assert.ok(alpha(regular.sheen[0]) > alpha(regular.sheen[2]), "つやは上が強い");
 });
+
+test("画面の下の帯は、入力欄が画面の下にあるときだけ、隙間の高さで描く", async () => {
+    const { footHeight, MAX_FOOT } = await import("../src/js/ui/ChatGlass");
+    assert.equal(footHeight(34, 1), 34, "ホームバーの分の隙間を埋める");
+    assert.equal(footHeight(34, 0), 0, "入力欄が出ていなければ描かない");
+    assert.equal(footHeight(-1, 1), 0, "まだ測っていなければ描かない");
+    assert.equal(footHeight(0, 1), 0, "隙間がなければ描かない");
+    assert.equal(footHeight(MAX_FOOT + 1, 1), 0, "大きすぎる隙間（入力欄が画面の下にない）では描かない");
+});

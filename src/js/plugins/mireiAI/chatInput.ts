@@ -76,7 +76,12 @@ function useGapProbe() {
         try {
             node.measureInWindow((_x: number, y: number, _w: number, height: number) => {
                 const win = Dimensions?.get?.("window")?.height;
-                if (typeof win === "number" && height) chatInputState.measuredGap = Math.round(win - (y + height));
+                if (typeof win !== "number" || !height) return;
+                const next = Math.round(win - (y + height));
+                if (next === chatInputState.measuredGap) return;
+                chatInputState.measuredGap = next;
+                // 画面の下の帯（ui/ChatGlass の ChatFoot）が高さを読み直す
+                setTimeout(emit, 0);
             });
         } catch { }
     };

@@ -18,7 +18,9 @@ import { Icon } from "../../ui/icons";
 import { COLORS, withAlpha } from "../../ui/panelColors";
 import { Fragment, getReact, getReactNative, h } from "../../ui/react";
 import { canReadChannel, currentChannel, type MireiAnswer, type MireiTask, runMirei } from "./api";
-import { ChatGlass, installChatGlass } from "../../ui/ChatGlass";
+import { ChatFoot, ChatGlass, installChatGlass } from "../../ui/ChatGlass";
+import { setScreenFoot } from "../../theme/gradient";
+import { getBoundary } from "../../ui/overlay";
 import { LiquidGlass } from "../../ui/LiquidGlass";
 import { chatInputState, onChatInputChange, setChatBackdrop, setChatBanner } from "./chatInput";
 import { extractFiles, fileBase64, fileSize, type MireiFile } from "./files";
@@ -28,6 +30,13 @@ import { settings } from "./settings";
 
 declare const NEXCORD_VERSION: string;
 
+/** 画面の下の帯。入力欄の様子が変わったら描き直す */
+function ChatFootSlot() {
+    const React = getReact();
+    const [, rerender] = React.useReducer((n: number) => n + 1, 0);
+    React.useEffect(() => onChatInputChange(rerender), []);
+    return h(getBoundary(), null, h(ChatFoot, { gap: chatInputState.measuredGap, mounted: chatInputState.mounted }));
+}
 /** Mirei の絵は、この版のタグのリポジトリから読む（nexcord.js に入れると重いので）。版の番号は組み立てのときに入る */
 function assetUri(file: string) {
     const version = typeof NEXCORD_VERSION === "string" ? NEXCORD_VERSION : "0.0.0";
@@ -548,6 +557,7 @@ export function setMireiActive(active: boolean) {
         try { installChatGlass(); } catch { }
     }
     setChatBackdrop(active ? ChatGlass : undefined);
+    setScreenFoot(active ? ChatFootSlot : undefined);
     emitBanner();
 }
 

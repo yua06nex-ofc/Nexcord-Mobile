@@ -22,7 +22,7 @@ export const TABS: readonly TabDef[] = [
     { id: "dm", label: "DM", icon: "tabDm", a11y: "DM の一覧を開く" },
     { id: "organize", label: "整理", icon: "tabOrganize", a11y: "整理パネルを開く" },
     { id: "mirei", label: "Mirei", icon: "tabMireiAi", a11y: "Mirei AI を開く" },
-    { id: "settings", label: "設定", icon: "tabSettings", a11y: "Discord の設定を開く" }
+    { id: "settings", label: "設定", icon: "tabSettings", a11y: "Discord の設定を開く。長押しで Nexcord の設定" }
 ];
 
 /** 出すタブ。整理パネル・Mirei AI は、そのプラグインがオンのときだけ */

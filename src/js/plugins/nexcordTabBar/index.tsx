@@ -21,7 +21,7 @@ import { definePlugin, isRunning } from "../../api/plugins";
 import { log } from "../../logger";
 import { byStoreName, find, nameOf, waitForFilePath } from "../../metro";
 import { haptic } from "../../native/haptics";
-import { openDirectMessages, openDiscordSettings, openGuild } from "../../native/navigate";
+import { learnSettingsModule, openDirectMessages, openDiscordSettings, openGuild, settingsOpenReport } from "../../native/navigate";
 import { panelColors, solidPalette } from "../../theme";
 import { blend } from "../../theme/colors";
 import { Icon } from "../../ui/icons";
@@ -53,7 +53,7 @@ export const tabBarState = {
 };
 
 export function tabBarReport() {
-    return `包んだ ${tabBarState.parts.join(" / ") || "まだ"}・包めない ${tabBarState.missed.join(" / ") || "なし"}・描いた ${tabBarState.renders} 回・押した ${tabBarState.presses} 回・開けなかった ${tabBarState.failed} 回・最後 ${tabBarState.last || "-"}\n    元の形：${tabBarState.shapes.join(" / ") || "まだ"}`;
+    return `包んだ ${tabBarState.parts.join(" / ") || "まだ"}・包めない ${tabBarState.missed.join(" / ") || "なし"}・描いた ${tabBarState.renders} 回・押した ${tabBarState.presses} 回・開けなかった ${tabBarState.failed} 回・最後 ${tabBarState.last || "-"}\n    設定を開く：${settingsOpenReport()}\n    元の形：${tabBarState.shapes.join(" / ") || "まだ"}`;
 }
 
 const settings = definePluginSettings({
@@ -139,9 +139,13 @@ function pressTab(id: TabId) {
             openMireiBar();
             break;
         case "settings":
-            // Discord の設定画面を開く（Nexcord の設定もその中にある）。開けなければ Nexcord の設定を開く
-            ok = openDiscordSettings() || openSettings();
-            break;
+            // Discord の設定画面を開く。Nexcord の設定には切り替えない（v0.0.51 では切り替わり、Discord の設定が開けなかった）。
+            // Nexcord の設定は長押しで開く
+            if (!openDiscordSettings()) {
+                tabBarState.failed++;
+                showToast({ title: "Discord の設定を開けませんでした", body: "アバターを押して「あなた」の歯車から一度開くと、次からこのボタンで開けます。Nexcord の設定はこのボタンの長押しで開きます" });
+            }
+            return;
     }
     if (!ok) {
         tabBarState.failed++;
@@ -163,6 +167,7 @@ function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labe
     const labelColor = selected ? blend(accent, "#ffffff", 0.55) : color;
     return h(Pressable, {
         onPress: () => pressTab(tab.id),
+        onLongPress: tab.id === "settings" ? () => { tabBarState.last = "settings（長押し）"; openSettings(); } : undefined,
         hitSlop: 4,
         accessibilityRole: "button",
         accessibilityLabel: tab.a11y,
@@ -332,6 +337,7 @@ export default definePlugin({
     start() {
         active = true;
         watchParts();
+        learnSettingsModule();
     },
     stop() {
         // 包んだ部品はそのまま残し、元の描いたものを返すようにする（描いている途中に外すと、React がずれることがあるため）
