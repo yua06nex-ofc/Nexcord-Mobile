@@ -1,0 +1,18 @@
+title: "[見せ合い] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **テーマ・カスタマイズの見せ合い** の掲示板です。お気に入りの見た目を自由にのせてください。
+        ほかの人の名前・アイコン・メッセージが写っているところは、隠してからのせてください。
+  - type: textarea
+    id: shots
+    attributes:
+      label: スクリーンショット
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: 使った設定（分かれば）
+      description: テーマの名前・グラデーション・写真の濃さなど

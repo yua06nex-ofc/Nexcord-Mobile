@@ -1,0 +1,39 @@
+name: 不具合（開発者向けの記録）
+description: 再現の手順が分かっている不具合の記録。迷ったらフォーラムの「Q&A」へ
+labels: ["不具合"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        知らせてくださってありがとうございます。直すために、分かる範囲で書いてください。
+        **トークン・パスワード・API キー・メールアドレスは書かないでください。** スクリーンショットのほかの人の名前やアイコンは、隠してからのせてください。
+  - type: input
+    id: version
+    attributes:
+      label: Nexcord の版
+      description: Nexcord の設定画面のいちばん上の名前の横に出ています（例：v0.0.50）
+      placeholder: v0.0.50
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きたか
+      description: どの画面で、何をしたら、どうなったか
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 本当はどうなってほしいか
+  - type: textarea
+    id: shots
+    attributes:
+      label: スクリーンショット
+      description: ここに画像をドラッグするか、貼り付けてください
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 診断
+      description: Nexcord の設定の「困ったとき」にある「診断の詳細をコピー」で写したものを貼ってください
+      render: text

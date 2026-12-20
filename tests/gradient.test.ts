@@ -556,3 +556,31 @@ test("地の色の板：グラデーションの地の色そのものの style �
     assert.equal(clearGroundPlate({ flex: 1 }, grounds), undefined);
     assert.equal(clearGroundPlate(null, grounds), undefined);
 });
+
+test("写真のとき：影の部品は影だけ消して中身（入力中の表示）を残し、スタンプのあいさつは中の地を透かす", async () => {
+    const { photoOnly, clearInside } = await import("../src/js/theme/gradient");
+    const createElement = (type: unknown, props: any, ...children: unknown[]) => ({ type, props: { ...(props ?? {}), children: children.length > 1 ? children : children[0] }, key: props?.key ?? null });
+    const cloneElement = (el: any, props: any, ...children: unknown[]) => ({ ...el, props: { ...el.props, ...(props ?? {}), ...(children.length ? { children: children.length > 1 ? children : children[0] } : {}) } });
+    setUIForTesting({ createElement, cloneElement } as any, { View: "View" } as any);
+    try {
+        setPhotoStandIn(() => null);
+        const typing = { type: "TypingIndicator", props: {} };
+        const kept = photoOnly({ type: "LinearGradient", props: { style: { position: "absolute", bottom: 0, backgroundColor: "#271c33" }, children: typing } }) as any;
+        assert.equal(kept.type, "View");
+        assert.equal(kept.props.style.backgroundColor, undefined, "影の地の色はなくす");
+        assert.equal(kept.props.style.position, "absolute", "置き場所は元のまま");
+        assert.equal(kept.props.children, typing, "入力中の表示は残す");
+        assert.equal(photoOnly({ type: "LinearGradient", props: { style: {} } }), null, "中身がなければ何も描かない");
+
+        const sticker = { type: "Image", props: {} };
+        const greeting = { type: "View", props: { style: { padding: 8 }, children: { type: "View", props: { style: { backgroundColor: "#271c33" }, children: sticker } } } };
+        const cleared = clearInside(greeting) as any;
+        assert.deepEqual(cleared.props.children.props.style, [{ backgroundColor: "#271c33" }, { backgroundColor: "transparent" }], "中の板を透かす");
+        assert.equal(cleared.props.children.props.children, sticker, "スタンプはそのまま");
+        const plain = { type: "View", props: { style: { padding: 8 }, children: "文字" } };
+        assert.equal(clearInside(plain), plain, "地の色がなければそのまま");
+    } finally {
+        setPhotoStandIn(undefined);
+        setUIForTesting(undefined, undefined);
+    }
+});

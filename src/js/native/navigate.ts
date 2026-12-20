@@ -92,3 +92,24 @@ export function openDirectMessages() {
     }
     return false;
 }
+
+const USER_SETTINGS_PATH = "modules/user_settings/core/native/openUserSettings.tsx";
+
+/** Discord の設定画面（「あなた」の歯車から開くもの）を開く。開けたら true */
+export function openDiscordSettings() {
+    try {
+        const mod = findByFilePath(USER_SETTINGS_PATH);
+        const open = typeof mod?.openUserSettings === "function" ? mod.openUserSettings
+            : typeof mod?.default === "function" ? mod.default
+            : typeof mod === "function" ? mod : undefined;
+        if (typeof open === "function") {
+            open();
+            navigateState.via = "openUserSettings";
+            return true;
+        }
+        navigateState.via = `設定を開く仕組みが見つからない（${mod ? Object.keys(mod).slice(0, 6).join(",") : "ファイルなし"}）`;
+    } catch (err) {
+        navigateState.via = `設定: エラー: ${String((err as Error)?.message ?? err).slice(0, 80)}`;
+    }
+    return false;
+}

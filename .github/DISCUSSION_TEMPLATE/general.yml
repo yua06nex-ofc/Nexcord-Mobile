@@ -1,0 +1,12 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **雑談** の掲示板です。Nexcord について、気軽に話しましょう。
+        不具合は「Q&A（不具合・困ったとき）」、要望は「Ideas（要望）」に書いてもらえると、見落としません。
+  - type: textarea
+    id: body
+    attributes:
+      label: 内容
+    validations:
+      required: true

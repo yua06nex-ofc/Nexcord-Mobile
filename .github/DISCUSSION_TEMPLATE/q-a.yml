@@ -1,0 +1,36 @@
+title: "[困った] "
+labels: ["不具合かも"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **不具合・困ったとき** の掲示板です。動かない・落ちる・表示が崩れる・使い方が分からない、を気軽に書いてください。
+        解決したら、役に立った返信を「Mark as answer」で答えにしてください。
+
+        **トークン・パスワード・API キー・メールアドレスは書かないでください。** スクリーンショットに写ったほかの人の名前やアイコンは、隠してからのせてください。
+  - type: input
+    id: version
+    attributes:
+      label: Nexcord の版
+      description: Nexcord の設定画面のいちばん上の名前の横に出ています
+      placeholder: v0.0.51
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きたか
+      description: どの画面で、何をしたら、どうなったか
+    validations:
+      required: true
+  - type: textarea
+    id: shots
+    attributes:
+      label: スクリーンショット
+      description: ここに画像をドラッグするか、貼り付けてください
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 診断（分かれば）
+      description: Nexcord の設定の「困ったとき」にある「診断の詳細をコピー」で写したもの
+      render: text

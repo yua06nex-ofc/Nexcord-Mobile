@@ -21,11 +21,11 @@ import { definePlugin, isRunning } from "../../api/plugins";
 import { log } from "../../logger";
 import { byStoreName, find, nameOf, waitForFilePath } from "../../metro";
 import { haptic } from "../../native/haptics";
-import { openDirectMessages, openGuild } from "../../native/navigate";
+import { openDirectMessages, openDiscordSettings, openGuild } from "../../native/navigate";
 import { panelColors, solidPalette } from "../../theme";
 import { blend } from "../../theme/colors";
 import { Icon } from "../../ui/icons";
-import { LiquidGlass, nativeGlassKind } from "../../ui/LiquidGlass";
+import { LiquidGlass } from "../../ui/LiquidGlass";
 import { getBoundary, openSettings } from "../../ui/overlay";
 import { COLORS, withAlpha } from "../../ui/panelColors";
 import { getReact, getReactNative, h } from "../../ui/react";
@@ -139,7 +139,8 @@ function pressTab(id: TabId) {
             openMireiBar();
             break;
         case "settings":
-            ok = openSettings();
+            // Discord の設定画面を開く（Nexcord の設定もその中にある）。開けなければ Nexcord の設定を開く
+            ok = openDiscordSettings() || openSettings();
             break;
     }
     if (!ok) {
@@ -168,9 +169,9 @@ function TabButton(props: { tab: TabDef; selected: boolean; accent: string; labe
         accessibilityState: { selected },
         style: ({ pressed }: { pressed: boolean; }) => ({ width: props.width, alignItems: "center", transform: [{ scale: pressed ? 0.92 : 1 }] })
     },
-    <View style={{ width: Math.min(58, props.width - 4), height: props.labels ? 50 : 42, alignItems: "center", justifyContent: "center" }}>
-        {selected ? <LiquidGlass radius={props.labels ? 17 : 15} accent={accent} variant="clear" sheen={false} tint={`${accent}38`} interactive /> : null}
-        <Icon name={tab.icon} size={props.labels ? 23 : 25} color={color} active={selected} />
+    <View style={{ width: Math.min(60, props.width - 4), height: props.labels ? 56 : 46, alignItems: "center", justifyContent: "center" }}>
+        {selected ? <LiquidGlass radius={props.labels ? 18 : 16} accent={accent} variant="clear" sheen={false} tint={`${accent}38`} interactive /> : null}
+        <Icon name={tab.icon} size={props.labels ? 25 : 27} color={color} active={selected} />
         {props.labels ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: labelColor, fontSize: tabLabelSize(props.width), fontWeight: selected ? "800" : "600", marginTop: 2, letterSpacing: -0.2, maxWidth: props.width - 2 }}>{tab.label}</Text> : null}
     </View>);
 }
@@ -241,23 +242,28 @@ function noteShape(label: string, out: unknown) {
 /** 帯の角の丸み（元の箱に丸みがなければ、v0.0.42 の実機の帯に近い丸み） */
 const BAR_RADIUS = 24;
 
+/** 帯の地の濃さ。後ろのメッセージが透けて読みにくかったので、ほとんど透けない板にする（v0.0.50 の実機） */
+export const BAR_ALPHA = 0.94;
+
 /**
- * 帯の地のガラス。本物の Liquid Glass でも、写真の上ではほとんど見えず、帯の形が分からなかった（v0.0.48 の実機の DM の画面）。
- * いつも色の付いた地を敷き、細い光る縁と影を付けて、どの画面でも同じ形の帯に見せる
+ * 帯の地。透けない板の上に、縁だけガラスのように光らせる（外の縁は上が明るく下が暗い 2 本、内の縁はうすい 1 本）
  */
 function BarGlass(props: { radius: number; }) {
     const { View } = getReactNative();
     const accent = accentColor();
-    const native = nativeGlassKind();
     const base = panelColors().base ?? "#1e1f22";
     const fill = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: props.radius };
+    const inner = { position: "absolute", top: 1, left: 1, right: 1, bottom: 1, borderRadius: props.radius - 1 };
     return (
-        <View pointerEvents="none" style={{ ...fill, shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } }}>
+        <View pointerEvents="none" style={{ ...fill, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } }}>
             <View style={{ ...fill, overflow: "hidden" }}>
-                <View style={{ ...fill, backgroundColor: withAlpha(base, native === "liquid" ? 0.5 : 0.74) }} />
                 <LiquidGlass radius={props.radius} accent={accent} variant="regular" />
+                <View style={{ ...fill, backgroundColor: withAlpha(base, BAR_ALPHA) }} />
+                {/* 上半分にだけ、うすい光（ガラスのつや） */}
+                <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: "50%", backgroundColor: withAlpha("#ffffff", 0.035) }} />
             </View>
-            <View style={{ ...fill, borderWidth: 1, borderColor: withAlpha("#ffffff", 0.14) }} />
+            <View style={{ ...fill, borderWidth: 1, borderColor: withAlpha("#ffffff", 0.16), borderTopColor: withAlpha("#ffffff", 0.34), borderBottomColor: withAlpha("#000000", 0.35) }} />
+            <View style={{ ...inner, borderWidth: 1, borderColor: withAlpha(accent, 0.12), borderTopColor: withAlpha("#ffffff", 0.1) }} />
         </View>
     );
 }

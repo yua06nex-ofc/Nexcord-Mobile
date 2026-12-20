@@ -1,0 +1,31 @@
+title: "[要望] "
+labels: ["要望"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **要望・アイデア** の掲示板です。「こうなったらうれしい」を気軽に書いてください。ほかの人の要望に 👍 を付けると、優先して取り組みます。
+  - type: textarea
+    id: idea
+    attributes:
+      label: どうしてほしいか
+      description: 困っていることと、こうなるとうれしい、を書いてください
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: どのあたりか
+      options:
+        - 見た目（テーマ・写真・ガラス）
+        - タブバー・整理パネル
+        - Mirei AI
+        - ログイン・端末
+        - PC（Windows 版）との連携
+        - 通知・そのほかのプラグイン
+        - そのほか
+  - type: textarea
+    id: example
+    attributes:
+      label: 参考になるもの
+      description: ほかのアプリの例や、スクリーンショットがあれば

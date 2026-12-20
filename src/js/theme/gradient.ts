@@ -79,6 +79,11 @@ export const gradientState = {
     /** サーバーの一覧の地をグラデーションにした回数と、列のいちばん外の形 */
     railFades: 0,
     railShape: "",
+    /** 列を入れている箱（親）の地を透かした回数と、その地の色 */
+    railParents: 0,
+    railParentColor: "",
+    /** 中の地の色を透かした部品（スタンプのあいさつ）の回数 */
+    clearedParts: 0,
     /** 写真のとき：グラデーションを描く土台の部品（LinearGradient）と、写真にした回数・テーマの色ではないので残した回数 */
     linearParts: [] as string[],
     linearHits: 0,
@@ -493,7 +498,8 @@ export function gradientReport() {
         lines.push(`  写真：写真を描く部品 ${gradientState.photoParts.join(", ") || "まだ見つからない"} / 写真で描いた ${gradientState.photoRenders} 回（${hits || "まだ"}）${PhotoStandIn ? "" : "（写真の部品が未登録なので透明）"}`);
         lines.push(`  写真：グラデーションの土台 ${gradientState.linearParts.join(", ") || "まだ見つからない"} / 写真にした ${gradientState.linearHits} 回・テーマの色ではないので残した ${gradientState.linearKept} 回${gradientState.linearKeptSamples.length ? `（${gradientState.linearKeptSamples.join(" / ")}）` : ""}`);
         if (gradientState.photoShapes.length) lines.push(`  写真：地を描く部品の形 ${gradientState.photoShapes.join(" / ")}`);
-        lines.push(`  写真：サーバーの一覧 グラデーションにした ${gradientState.railFades} 回・形 ${gradientState.railShape || "まだ描いていない"}`);
+        lines.push(`  写真：サーバーの一覧 グラデーションにした ${gradientState.railFades} 回・形 ${gradientState.railShape || "まだ描いていない"}・親の地を透かした ${gradientState.railParents} 回（${gradientState.railParentColor || "色なし"}）`);
+        lines.push(`  写真：中の地を透かした部品（スタンプのあいさつ） ${gradientState.clearedParts} 回`);
         lines.push(`  写真：メッセージの一覧の後ろ ${gradientState.behindParts.join(", ") || "まだ見つからない"} / 元の形 ${gradientState.behindShapes.join(" / ") || "まだ描いていない"}`);
         lines.push(`  写真：ネイティブの部品の地 ${nativeGroundReport()}`);
         lines.push(`  写真：地の色の板 ${gradientState.plateHooks.join(", ") || "包めていない"} / 透かした ${gradientState.plates} 回（地の色 ${[...groundSet() ?? []].join(", ") || "まだ分からない"}）`);
@@ -805,7 +811,8 @@ const PHOTO_BACKGROUND_PATHS = [
     // 下の帯（タブバー）の後ろの影。写真のとき、帯の下半分から画面の下までが紫の帯になっていた（v0.0.48 の実機）
     "modules/main_tabs_v2/native/you_bar/YouBarFloatingShade.tsx",
     // DM の「手を振る」のスタンプ。v0.0.45 で地の色の板を透かしたが、v0.0.47 の実機でもスタンプの後ろが紫の地のままだった。
-    // 部品の中のいちばん下に写真を敷く
+    // v0.0.48 で部品の中に写真を敷いたが、一覧と一緒に動くので、スクロールすると写真がずれて継ぎ目が出た（v0.0.50 の実機）。
+    // いまは写真を敷かず、中の地の色を透かす（CLEAR_PARTS）
     "modules/messages/native/DMMessageStickerGreeting.tsx",
     // サーバーの名前・検索の見出し。透けて、後ろのチャンネルの一覧が見出しの文字と重なっていた（v0.0.48 の実機）
     "modules/channel_list_v2/native/RedesignGuildHeader.tsx",
@@ -825,6 +832,8 @@ export const RAIL_FADE = [0.62, 0.55, 0.48, 0.42, 0.37, 0.33];
  * メッセージの上に段になって見えた（v0.0.48 の実機）。写真を足さず、何も描かずに後ろの写真をそのまま見せる
  */
 const PHOTO_ONLY = /ChatInputScrimGradient|YouBarFloatingShade/;
+/** 写真を敷かず、描いたものの中の地の色を透かす部品（一覧と一緒に動くので、写真を敷くとずれる） */
+const CLEAR_PARTS = /DMMessageStickerGreeting/;
 const OVERRIDES_PATH = "modules/client_themes/native/ClientThemesOverrides.tsx";
 const OVERRIDE_HOOKS = ["useGradientBottom", "useGradientTop", "useGradientMidpoint"];
 const REACT_MEMO = Symbol.for("react.memo");
@@ -938,10 +947,43 @@ export function fillsScreen(rendered: unknown): boolean {
     return style.position === "absolute" && topZero && bottomZero;
 }
 
-/** 写真のとき、影の部品を何も描かない（後ろの写真をそのまま見せる） */
+/**
+ * 写真のとき、影の部品の影を描かない（後ろの写真をそのまま見せる）。中身（子）は残す。
+ * v0.0.49 では丸ごと描かなかったため、影の中にある「入力中」の表示まで消えた（v0.0.50 の実機）
+ */
 export function photoOnly(rendered: unknown): unknown {
     if (!isElementLike(rendered) || !PhotoStandIn) return rendered;
-    return null;
+    const children = rendered.props.children;
+    if (children == null || children === false) return null;
+    const { View } = getReactNative();
+    if (!View) return children;
+    const style = { ...flattenStyle(rendered.props.style) };
+    delete style.backgroundColor;
+    return h(View, { style, pointerEvents: rendered.props.pointerEvents ?? "box-none" }, children);
+}
+
+/** 描いたもの（要素の木）の中の、地の色を持つ箱をすべて透かす。たどる数には上限を置く */
+export function clearInside(rendered: unknown): unknown {
+    const clone = getReact().cloneElement;
+    if (typeof clone !== "function") return rendered;
+    let budget = 200;
+    let cleared = 0;
+    const walk = (node: unknown): unknown => {
+        if (budget-- <= 0) return node;
+        if (Array.isArray(node)) return node.map(walk);
+        if (!isElementLike(node)) return node;
+        const kids = node.props.children;
+        const nextKids = kids == null ? kids : walk(kids);
+        const hostLike = typeof node.type === "string" || /View/.test(typeLabel(node.type));
+        const clear = hostLike && opaqueBackground(flattenStyle(node.props.style));
+        if (!clear && nextKids === kids) return node;
+        if (clear) cleared++;
+        const props = clear ? { style: [node.props.style, { backgroundColor: "transparent" }] } : undefined;
+        return kids == null ? clone(node as any, props) : clone(node as any, props, ...(Array.isArray(nextKids) ? nextKids : [nextKids]));
+    };
+    const out = walk(rendered);
+    if (cleared) gradientState.clearedParts++;
+    return out;
 }
 
 /** 地の色を、左から右へ薄くなるグラデーションにする（細い縦の帯を並べて描く） */
@@ -974,6 +1016,43 @@ export function fadeRail(rendered: unknown): unknown {
     return React.cloneElement(rendered, { style: [rendered.props.style, { backgroundColor: "transparent" }] }, h(RailFade, { key: "nexcord-rail", colors }), rendered.props.children);
 }
 
+/** サーバーの一覧の部品（包んだあとのもの）。この部品を子に持つ箱の地を透かす */
+const railTypes = new Set<unknown>();
+/** 列の幅（Discord の左の列はおよそ 60。となりの一覧の丸い角の下まで少し広く塗る） */
+const RAIL_WIDTH = 64;
+
+function hasRailChild(children: unknown, depth: number): boolean {
+    if (depth > 2 || children == null) return false;
+    if (Array.isArray(children)) {
+        for (const child of children) if (hasRailChild(child, depth)) return true;
+        return false;
+    }
+    if (!isElementLike(children)) return false;
+    if (railTypes.has(children.type)) return true;
+    return hasRailChild(children.props.children, depth + 1);
+}
+
+/**
+ * サーバーの一覧を中に持つ箱の地が不透明なら、地を透かし、列の幅だけ横のグラデーションを敷いた props を返す。違えば undefined。
+ * v0.0.49 で列の部品そのものの地を変えたが、黒い地は列を入れている箱のほうにあり、変わらなかった（v0.0.50 の実機）
+ */
+export function clearRailParent(props: Record<string, any>): Record<string, any> | undefined {
+    // 要素を作るたびに呼ばれるので、安い確かめから順に行う
+    if (!railTypes.size || props.children == null) return undefined;
+    const bg = lastBackground(props.style);
+    if (typeof bg !== "string" || !hasRailChild(props.children, 0)) return undefined;
+    const c = readColor(bg);
+    if (!c || c[3] < 0.9) return undefined;
+    const colors = railFadeColors(String(bg));
+    if (!colors.length) return undefined;
+    gradientState.railParents++;
+    if (!gradientState.railParentColor) gradientState.railParentColor = String(bg);
+    const { View } = getReactNative();
+    const fade = View ? h(View, { key: "nexcord-rail-parent", pointerEvents: "none", style: { position: "absolute", top: 0, bottom: 0, left: 0, width: RAIL_WIDTH, zIndex: -1 } }, h(RailFade, { colors })) : null;
+    const kids = Array.isArray(props.children) ? props.children : [props.children];
+    return { ...props, style: [props.style, { backgroundColor: "transparent" }], children: fade ? [...kids, fade] : kids };
+}
+
 function watchRailPart(path: string) {
     const short = path.replace(/^modules\//, "").replace(/\.tsx$/, "");
     waitForFilePath(path, exports => {
@@ -984,6 +1063,7 @@ function watchRailPart(path: string) {
                 if (!gradientState.railShape) gradientState.railShape = describeRendered(out).slice(0, 200);
                 return fadeRail(out);
             });
+            for (const key of Object.keys(exports)) if (key === "default" || /GuildsBar$/.test(key)) railTypes.add(exports[key]);
             gradientState.photoParts.push(done.length ? `${short.split("/").pop()}（列のグラデーション）` : `${short}（包めない）`);
         } catch (err) {
             log("warn", "サーバーの一覧の地を変えられませんでした", err);
@@ -1023,6 +1103,7 @@ function underlayComponent(holder: Record<string, any>, key: string, label: stri
             countHit(label);
             try {
                 if (PHOTO_ONLY.test(label)) return photoOnly(out);
+                if (CLEAR_PARTS.test(label)) return clearInside(out);
                 if (HEADER_PART.test(label) && fillsScreen(out)) return out;
                 return underlayPhoto(out);
             } catch { return out; }
@@ -1244,7 +1325,13 @@ function patchCreator(holder: Record<string, any>, key: string, propsIndex: numb
             if (!props || typeof props !== "object" || props.style == null) return original(...args);
             const grounds = groundSet();
             const style = grounds && grounds.size ? clearGroundPlate(props.style, grounds) : undefined;
-            if (!style) return original(...args);
+            if (!style) {
+                const rail = railTypes.size ? clearRailParent(props) : undefined;
+                if (!rail) return original(...args);
+                const next = args.slice();
+                next[propsIndex] = rail;
+                return original(...next);
+            }
             gradientState.plates++;
             const next = args.slice();
             next[propsIndex] = { ...props, style };

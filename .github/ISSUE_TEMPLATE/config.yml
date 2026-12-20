@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 不具合・困ったとき（フォーラム）
+    url: https://github.com/yua06nex-ofc/Nexcord-Mobile/discussions/categories/q-a
+    about: まずはこちらで気軽に。使い方の質問もどうぞ
+  - name: 要望・アイデア（フォーラム）
+    url: https://github.com/yua06nex-ofc/Nexcord-Mobile/discussions/categories/ideas
+    about: こうなったらうれしい、を書いてください
+  - name: セキュリティの問題
+    url: https://github.com/yua06nex-ofc/Nexcord-Mobile/security/advisories/new
+    about: 公開の場ではなく、ここから非公開で知らせてください
+  - name: Windows 版 Nexcord
+    url: https://github.com/yjpwk/Nexcord
+    about: Windows 版の不具合や要望はこちら
